@@ -3,109 +3,85 @@ package com.example.khadma.ui.theme.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
-import com.example.khadma.ui.theme.theme.OrangeAccent
-
-data class Transaction(
-    val id: Int,
-    val title: String,
-    val date: String,
-    val amount: String,
-    val isCredit: Boolean
-)
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EarningsScreen(navController: NavController) {
-    val transactions = listOf(
-        Transaction(1, "Mobile App UI Design", "Oct 24, 2023", "+$450.00", true),
-        Transaction(2, "Logo Animation", "Oct 22, 2023", "+$120.00", true),
-        Transaction(3, "Withdrawal to Bank", "Oct 20, 2023", "-$500.00", false),
-        Transaction(4, "Website Maintenance", "Oct 15, 2023", "+$300.00", true)
-    )
+    val context = LocalContext.current
+    var summary by remember { mutableStateOf<com.example.khadma.ui.theme.api.ReportSummaryResponse?>(null) }
+    var isLoading by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        scope.launch {
+            try {
+                val apiService = com.example.khadma.ui.theme.api.RetrofitClient.getClient(context)
+                val response = apiService.getReportSummary()
+                summary = response.data
+            } catch (e: Exception) {
+                e.printStackTrace()
+            } finally {
+                isLoading = false
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Earnings", fontWeight = FontWeight.Bold) },
+                title = { Text("Earnings", fontWeight = FontWeight.ExtraBold, fontSize = 24.sp) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onBackground
+                )
             )
-        }
+        },
+        bottomBar = {
+            BottomNavigationBar(navController = navController)
+        },
+        containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .background(MaterialTheme.colorScheme.background)
-        ) {
-            // Balance Card
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp)
-                    .height(180.dp),
-                shape = RoundedCornerShape(24.dp),
-                elevation = CardDefaults.cardElevation(8.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            brush = Brush.linearGradient(
-                                colors = listOf(MaterialTheme.colorScheme.primary, OrangeAccent)
-                            )
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Total Balance", color = Color.White.copy(alpha = 0.8f), fontSize = 16.sp)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text("$12,450.00", color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.ExtraBold)
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Button(
-                            onClick = { },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color.White),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("Withdraw Funds", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
+        if (isLoading) {
+            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
-
-            Text(
-                "Recent Transactions",
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp
-            )
-
+        } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                items(transactions) { transaction ->
-                    TransactionItem(transaction)
+                item {
+                    EarningsOverviewCard(navController, summary)
+                }
+                item {
+                    Text("Activity Summary", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = MaterialTheme.colorScheme.onBackground)
+                }
+                item {
+                    ActivityStatsSection(summary)
                 }
             }
         }
@@ -113,49 +89,63 @@ fun EarningsScreen(navController: NavController) {
 }
 
 @Composable
-fun TransactionItem(transaction: Transaction) {
+fun EarningsOverviewCard(navController: NavController, summary: com.example.khadma.ui.theme.api.ReportSummaryResponse?) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(2.dp)
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+        )
     ) {
-        Row(
-            modifier = Modifier
-                .padding(16.dp)
-                .fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .background(
-                            if (transaction.isCredit) Color(0xFFE8F5E9) else Color(0xFFFFEBEE),
-                            RoundedCornerShape(10.dp)
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (transaction.isCredit) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
-                        contentDescription = null,
-                        tint = if (transaction.isCredit) Color(0xFF4CAF50) else Color(0xFFF44336),
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.padding(24.dp)) {
+            Text("Total Earnings", color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
+            Text("$${summary?.totalEarnings ?: "0.00"}", fontSize = 36.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Spacer(modifier = Modifier.height(24.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
-                    Text(transaction.title, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text(transaction.date, color = Color.Gray, fontSize = 12.sp)
+                    Text("Rating", color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f), fontSize = 12.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${summary?.rating ?: "0.0"}", color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Default.Star, null, tint = Color(0xFFFFD700), modifier = Modifier.size(14.dp))
+                    }
+                }
+                Button(
+                    onClick = { navController.navigate("payment") },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Withdraw")
                 }
             }
-            Text(
-                transaction.amount,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 16.sp,
-                color = if (transaction.isCredit) Color(0xFF4CAF50) else Color(0xFFF44336)
-            )
+        }
+    }
+}
+
+@Composable
+fun ActivityStatsSection(summary: com.example.khadma.ui.theme.api.ReportSummaryResponse?) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        StatCard(Modifier.weight(1f), "Completed", summary?.completedJobs?.toString() ?: "0", Icons.Default.DoneAll, Color(0xFF4CAF50))
+        StatCard(Modifier.weight(1f), "Ongoing", summary?.ongoingJobs?.toString() ?: "0", Icons.Default.Timeline, Color(0xFFFF9800))
+    }
+}
+
+@Composable
+fun StatCard(modifier: Modifier, label: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, color: Color) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, null, tint = color, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.height(8.dp))
+            Text(value, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurface)
+            Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

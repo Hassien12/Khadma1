@@ -1,5 +1,6 @@
 package com.example.khadma.ui.theme.splash
 
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -8,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -20,8 +22,18 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun Screen5(navController: NavController) {
+    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+    val scale by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ), label = "pulse"
+    )
+
     LaunchedEffect(key1 = true) {
-        delay(1000L)
+        delay(1100L)
         navController.navigate("screen6") {
             popUpTo("screen5") { inclusive = true }
         }
@@ -34,6 +46,7 @@ fun Screen5(navController: NavController) {
         contentAlignment = Alignment.Center
     ) {
         Row(
+            modifier = Modifier.scale(scale),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {

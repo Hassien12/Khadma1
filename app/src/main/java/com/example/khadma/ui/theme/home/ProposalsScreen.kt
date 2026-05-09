@@ -1,5 +1,6 @@
 package com.example.khadma.ui.theme.home
 
+import android.widget.Toast
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,75 +17,66 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
+import coil.compose.AsyncImage
 import com.example.khadma.R
-
-data class Proposal(
-    val id: Int,
-    val name: String,
-    val rating: Double,
-    val reviewsCount: Int,
-    val price: String,
-    val duration: String,
-    val description: String,
-    val imageRes: Int
-)
+import com.example.khadma.ui.theme.api.ProposalItem
+import com.example.khadma.ui.theme.api.RetrofitClient
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProposalsScreen(navController: NavController) {
-    val proposals = remember {
-        listOf(
-            Proposal(
-                1, "Michael Chen", 5.0, 127, "$4,500", "14 days",
-                "I have 8+ years of experience in full-stack development with React, Node.js, and PostgreSQL. I've delivered similar projects for Fortune 500 companies and can provide a comprehensive solution that exceeds your requirements..",
-                R.drawable.image
-            ),
-            Proposal(
-                2, "Sarah Johnson", 4.9, 89, "$3,800", "10 days",
-                "As a senior developer with expertise in modern web technologies, I can deliver a scalable and maintainable solution. My approach focuses on clean code, performance optimization, and thorough testing...",
-                R.drawable.image
-            )
-        )
+fun ProposalsScreen(navController: NavController, jobId: String) {
+    var proposals by remember { mutableStateOf<List<ProposalItem>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    LaunchedEffect(jobId) {
+        scope.launch {
+            try {
+                val apiService = RetrofitClient.getClient(context)
+                if (jobId != "0") {
+                    val response = apiService.getJobOffers(jobId)
+                    if (response.isSuccess) {
+                        val offers = response.data ?: emptyList()
+                        android.util.Log.d("Proposals", "Fetched ${offers.size} offers for jobId: $jobId")
+                        proposals = offers.map { 
+                            ProposalItem(
+                                id = it.id,
+                                freelancerId = it.providerId,
+                                freelancerName = it.providerName,
+                                coverLetter = it.description,
+                                bidAmount = it.offerAmount,
+                                estimatedDays = 3, 
+                                status = it.status,
+                                createdAt = it.createdAt
+                            )
+                        }
+                    }
+                } else {
+                    android.util.Log.w("Proposals", "Invalid jobId: 0")
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("Proposals", "Error fetching offers: ${e.message}", e)
+            } finally {
+                isLoading = false
+            }
+        }
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { },
+                title = { Text("Proposals", fontSize = 18.sp, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    Surface(
-                        color = Color(0xFFF3E5F5),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.padding(end = 16.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Default.Description,
-                                contentDescription = null,
-                                tint = Color(0xFF7B1FA2),
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                "24 Proposals",
-                                color = Color(0xFF7B1FA2),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
                     }
                 }
             )
@@ -94,42 +86,36 @@ fun ProposalsScreen(navController: NavController) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 16.dp)
+                .background(MaterialTheme.colorScheme.background)
+                .padding(16.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Showing 24 proposals",
-                    fontSize = 14.sp,
-                    color = Color.Gray
-                )
-                
-                OutlinedCard(
-                    onClick = { },
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, Color.LightGray)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Best Match", fontSize = 14.sp)
-                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = null)
-                    }
+            if (isLoading) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
                 }
-            }
+            } else if (proposals.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("No proposals found for this job.", color = Color.Gray)
+                }
+            } else {
+                Text(
+                    text = "All Proposals (${proposals.size})",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(bottom = 16.dp)
+                )
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                contentPadding = PaddingValues(bottom = 16.dp)
-            ) {
-                items(proposals) { proposal ->
-                    ProposalCard(proposal, navController)
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(proposals) { proposal ->
+                        ProposalCardItemOriginal(proposal, jobId, navController) {
+                            // Update the local state when a proposal is accepted
+                            proposals = proposals.map { 
+                                if (it.id == proposal.id) it.copy(status = "Accepted") else it 
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -137,96 +123,114 @@ fun ProposalsScreen(navController: NavController) {
 }
 
 @Composable
-fun ProposalCard(proposal: Proposal, navController: NavController) {
+fun ProposalCardItemOriginal(
+    proposal: ProposalItem, 
+    jobId: String, 
+    navController: NavController,
+    onAcceptSuccess: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var isAccepting by remember { mutableStateOf(false) }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, Color(0xFFF0F0F0))
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        )
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Image(
-                    painter = painterResource(id = proposal.imageRes),
+                AsyncImage(
+                    model = RetrofitClient.formatImageUrl(null), // Assuming we'd get a URL from proposal eventually
                     contentDescription = null,
                     modifier = Modifier
-                        .size(50.dp)
-                        .clip(CircleShape),
-                    contentScale = ContentScale.Crop
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentScale = ContentScale.Crop,
+                    error = painterResource(id = R.drawable.happy),
+                    placeholder = painterResource(id = R.drawable.happy)
                 )
                 Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = proposal.name,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        repeat(5) { index ->
-                            Icon(
-                                Icons.Default.Star,
-                                contentDescription = null,
-                                tint = if (index < proposal.rating.toInt()) Color(0xFFFFC107) else Color.LightGray,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "${proposal.rating} (${proposal.reviewsCount} reviews)",
-                            fontSize = 12.sp,
-                            color = Color.Gray
-                        )
-                    }
-                }
+                Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = proposal.freelancerName,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Freelancer",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp
+                )
             }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(
-                    color = Color(0xFFE8F5E9),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Text(
-                        text = proposal.price,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                        color = Color(0xFF2E7D32),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
-                    )
-                }
-                
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Default.AccessTime,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = Color.Gray
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(text = proposal.duration, fontSize = 12.sp, color = Color.Gray)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
             Text(
-                text = proposal.description,
-                fontSize = 13.sp,
-                color = Color.DarkGray,
-                lineHeight = 20.sp
+                text = "$${proposal.bidAmount}",
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp
             )
+        }
 
-            Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
+        Text(
+            text = proposal.coverLetter,
+            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 3
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(
-                onClick = { navController.navigate("profile/${proposal.id}") },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7B1FA2)),
+                onClick = { navController.navigate("profile/${proposal.freelancerId}") },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                ),
                 shape = RoundedCornerShape(8.dp)
             ) {
-                Text("View Profile", color = Color.White)
+                    Text("Profile")
+                }
+                
+                Button(
+                    onClick = {
+                        isAccepting = true
+                        scope.launch {
+                            try {
+                                val response = RetrofitClient.getClient(context).startJob(
+                                    jobId = jobId,
+                                    offerId = proposal.id.toString()
+                                )
+                                if (response.success) {
+                                    Toast.makeText(context, "Job Started! Redirecting...", Toast.LENGTH_SHORT).show()
+                                    onAcceptSuccess()
+                                    // Redirect to order tracking after a short delay
+                                    navController.navigate("order_tracking/${proposal.id}")
+                                } else {
+                                    Toast.makeText(context, response.message ?: "Failed", Toast.LENGTH_SHORT).show()
+                                }
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+                            } finally {
+                                isAccepting = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(8.dp),
+                    enabled = !isAccepting && proposal.status != "Accepted"
+                ) {
+                    if (isAccepting) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(20.dp))
+                    else Text(if (proposal.status == "Accepted") "Accepted" else "Accept")
+                }
             }
         }
     }

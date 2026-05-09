@@ -15,10 +15,12 @@ fun AppButton(
     text: String,
     containerColor: Color = ButtonDefaults.buttonColors().containerColor,
     contentColor: Color = ButtonDefaults.buttonColors().contentColor,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Button(
         onClick = onClick,
+        enabled = enabled,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(

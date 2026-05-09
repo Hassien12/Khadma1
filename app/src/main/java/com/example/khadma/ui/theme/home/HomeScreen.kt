@@ -2,6 +2,7 @@ package com.example.khadma.ui.theme.home
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,6 +20,11 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import com.example.khadma.ui.theme.api.RetrofitClient
+import com.example.khadma.ui.theme.api.HomeResponse
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,25 +40,33 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.example.khadma.ui.viewmodel.HomeViewModel
+import coil.compose.AsyncImage
 import com.example.khadma.R
 import com.example.khadma.ui.theme.theme.OrangeAccent
 
-data class Freelancer(
-    val id: Int,
-    val name: String,
-    val category: String,
-    val rating: Double,
-    val imageRes: Int
-)
-
-data class ServiceItem(
-    val title: String,
-    val subtitle: String
-)
-
 @Composable
-fun HomeScreen(navController: NavController) {
+fun HomeScreen(navController: NavController, viewModel: HomeViewModel = hiltViewModel()) {
+    val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    
+    // سحب التصنيفات بشكل مستقل لو السيرفر بعت بيانات قديمة
+    var independentCategories by remember { mutableStateOf<List<String>>(emptyList()) }
+    
+    LaunchedEffect(Unit) {
+        scope.launch {
+            try {
+                val apiService = RetrofitClient.getClient(context)
+                val response = apiService.getJobs()
+                independentCategories = response.services?.map { it.name } ?: emptyList()
+            } catch (e: Exception) { }
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        // ... (Background)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -65,8 +79,25 @@ fun HomeScreen(navController: NavController) {
         )
 
         Column(modifier = Modifier.fillMaxSize()) {
-            HomeHeader(navController)
-            HomeContent(navController)
+            val displayName = if (uiState.firstName.isNotEmpty()) "${uiState.firstName} ${uiState.lastName}".trim() else uiState.userName
+            HomeHeader(navController, displayName, uiState.userEmail)
+            
+            if (uiState.error != null) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Error: ${uiState.error}", color = Color.Red, modifier = Modifier.padding(16.dp))
+                        Button(onClick = { viewModel.loadHomeData() }) {
+                            Text("Retry")
+                        }
+                    }
+                }
+            } else if (uiState.isLoading) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Color.White)
+                }
+            } else {
+                HomeContent(navController, uiState.homeData, independentCategories, uiState.isLoading)
+            }
         }
         BottomNavigationBar(
             modifier = Modifier.align(Alignment.BottomCenter),
@@ -76,7 +107,7 @@ fun HomeScreen(navController: NavController) {
 }
 
 @Composable
-fun HomeHeader(navController: NavController) {
+fun HomeHeader(navController: NavController, userName: String, userEmail: String) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -89,11 +120,11 @@ fun HomeHeader(navController: NavController) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
-                modifier = Modifier.clickable { navController.navigate("profile/current_user") },
+                modifier = Modifier.clickable { navController.navigate("profile") },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.image),
+                    painter = painterResource(id = R.drawable.chat), // Changed from happy to chat as a generic icon
                     contentDescription = "User profile",
                     modifier = Modifier
                         .size(45.dp)
@@ -103,8 +134,11 @@ fun HomeHeader(navController: NavController) {
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
-                    Text(text = "Welcome back,", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
-                    Text(text = "Hessian Mostafa", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(text = "Welcome back,", color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp)
+                    Text(text = userName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    if (userEmail.isNotEmpty()) {
+                        Text(text = userEmail, color = Color.White.copy(alpha = 0.7f), fontSize = 10.sp)
+                    }
                 }
             }
             Row {
@@ -121,43 +155,29 @@ fun HomeHeader(navController: NavController) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeContent(navController: NavController) {
+fun HomeContent(
+    navController: NavController, 
+    homeData: HomeResponse?, 
+    extraCategories: List<String> = emptyList(),
+    isLoading: Boolean = false
+) {
+    val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
     val focusManager = LocalFocusManager.current
     
-    val allFreelancers = remember {
-        listOf(
-            Freelancer(1, "Will Parker", "UI Designer", 4.9, R.drawable.happy),
-            Freelancer(2, "Alan Robert", "Graphics designer", 4.2, R.drawable.happy),
-            Freelancer(3, "Ran William", "Youtube designer", 4.8, R.drawable.near),
-            Freelancer(4, "John Doe", "Android Developer", 4.5, R.drawable.image),
-            Freelancer(5, "Sara Smith", "UX Specialist", 4.7, R.drawable.near)
-        )
+    // دمج التصنيفات من السيرفر مع التصنيفات المستقلة (لضمان ظهور الإنجليزية)
+    val serverCategories = homeData?.servicesCategories ?: emptyList()
+    val categories = if (serverCategories.any { it.contains("no categories") }) extraCategories else serverCategories
+    
+    val freelancers = homeData?.topFreelancers ?: emptyList()
+    val services = homeData?.featuredServices ?: emptyList()
+
+    val filteredFreelancers = freelancers.filter { 
+        it.name.contains(searchQuery, ignoreCase = true) || 
+        (it.jobTitle?.contains(searchQuery, ignoreCase = true) ?: false)
     }
 
-    val allServices = remember {
-        listOf(
-            ServiceItem("UX/UI Design", "696 Freelancers available"),
-            ServiceItem("Web Development", "1.2k Freelancers available"),
-            ServiceItem("Logo Design", "430 Freelancers available"),
-            ServiceItem("Social Media Marketing", "215 Freelancers available")
-        )
-    }
-
-    val filteredFreelancers = if (searchQuery.isEmpty()) {
-        allFreelancers
-    } else {
-        allFreelancers.filter { 
-            it.name.contains(searchQuery, ignoreCase = true) || 
-            it.category.contains(searchQuery, ignoreCase = true)
-        }
-    }
-
-    val filteredServices = if (searchQuery.isEmpty()) {
-        allServices
-    } else {
-        allServices.filter { it.title.contains(searchQuery, ignoreCase = true) }
-    }
+    val filteredServices = services.filter { it.title.contains(searchQuery, ignoreCase = true) }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -189,9 +209,35 @@ fun HomeContent(navController: NavController) {
                 }
                 
                 item {
-                    SectionHeader(title = "Featured Services", on_view_all_clicked = { navController.navigate("discover") })
-                    Spacer(Modifier.height(8.dp))
-                    ServiceCard(title = "UX/UI Design", subtitle = "696 Freelancers available")
+                    RecentMessagesSection(navController)
+                }
+
+                if (categories.isNotEmpty()) {
+                    item {
+                        SectionHeader(title = "Categories", on_view_all_clicked = { navController.navigate("discover") })
+                        Spacer(Modifier.height(8.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(categories) { category ->
+                                SuggestionChip(
+                                    onClick = { /* Navigate to category search */ },
+                                    label = { Text(category) },
+                                    shape = RoundedCornerShape(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                
+                if (services.isNotEmpty()) {
+                    item {
+                        SectionHeader(title = "Featured Services", on_view_all_clicked = { navController.navigate("discover") })
+                        Spacer(Modifier.height(8.dp))
+                        ServiceCard(title = services[0].title, subtitle = services[0].subtitle)
+                    }
+                } else if (!isLoading) {
+                    item {
+                        Text("No featured services available", color = Color.Gray, fontSize = 14.sp)
+                    }
                 }
 
                 item { JoinAsFreelancerCard(navController) }
@@ -219,17 +265,26 @@ fun HomeContent(navController: NavController) {
                 )
                 Spacer(Modifier.height(12.dp))
                 
-                if (filteredFreelancers.isEmpty() && filteredServices.isEmpty()) {
+                if (filteredFreelancers.isEmpty() && filteredServices.isEmpty() && searchQuery.isNotEmpty()) {
                     Text("No matches found for \"$searchQuery\"", color = Color.Gray, modifier = Modifier.padding(vertical = 20.dp))
+                } else if (filteredFreelancers.isEmpty() && !isLoading) {
+                    Text("No freelancers found", color = Color.Gray, modifier = Modifier.padding(vertical = 10.dp))
                 } else {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         items(filteredFreelancers) { freelancer ->
                             FreelancerCard(
                                 name = freelancer.name, 
-                                category = freelancer.category, 
-                                imageRes = freelancer.imageRes, 
+                                category = freelancer.jobTitle ?: "Freelancer", 
+                                imageUrl = freelancer.imageUrl?.toString(),
                                 rating = freelancer.rating,
-                                onClick = { navController.navigate("profile/${freelancer.id}") }
+                                onClick = { navController.navigate("profile/${freelancer.id}") },
+                                onMessageClick = {
+                                    if (freelancer.id.isNotEmpty()) {
+                                        navController.navigate("message_detail/${freelancer.id}/${freelancer.name}")
+                                    } else {
+                                        android.widget.Toast.makeText(context, "Invalid Freelancer ID", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                }
                             ) 
                         }
                     }
@@ -245,17 +300,110 @@ fun HomeContent(navController: NavController) {
 fun DashboardShortcutCard(modifier: Modifier, title: String, icon: ImageVector, color: Color, onClick: () -> Unit) {
     Card(
         modifier = modifier.clickable { onClick() },
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
     ) {
         Column(
-            modifier = Modifier.padding(12.dp).fillMaxWidth(),
+            modifier = Modifier.padding(16.dp).fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(text = title, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(color.copy(alpha = 0.12f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(28.dp))
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = title, 
+                fontSize = 13.sp, 
+                fontWeight = FontWeight.Bold, 
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
+fun RecentMessagesSection(navController: NavController) {
+    val context = LocalContext.current
+    var conversations by remember { mutableStateOf<List<com.example.khadma.ui.theme.api.ConversationItem>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        try {
+            val apiService = RetrofitClient.getClient(context)
+            val response = apiService.getJobOrderConversations()
+            conversations = response.data?.take(3) ?: emptyList()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        } finally {
+            isLoading = false
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        SectionHeader(title = "Recent Messages", on_view_all_clicked = { navController.navigate("messages") })
+        Spacer(Modifier.height(12.dp))
+        
+        if (isLoading) {
+            Box(modifier = Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(modifier = Modifier.size(24.dp))
+            }
+        } else if (conversations.isEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            ) {
+                Text(
+                    text = "No recent messages", 
+                    modifier = Modifier.padding(24.dp).align(Alignment.CenterHorizontally),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                conversations.forEach { conversation ->
+                    RecentMessageItem(conversation) {
+                        navController.navigate("message_detail/${conversation.userId}/${conversation.userName}")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun RecentMessageItem(conversation: com.example.khadma.ui.theme.api.ConversationItem, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable { onClick() },
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AsyncImage(
+                model = conversation.userImage ?: R.drawable.chat,
+                contentDescription = null,
+                modifier = Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
+                contentScale = ContentScale.Crop
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = conversation.userName, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text(text = conversation.lastMessage, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+            Text(text = conversation.timestamp.take(5), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
         }
     }
 }
@@ -271,7 +419,7 @@ fun SectionHeader(title: String, on_view_all_clicked: () -> Unit) {
         TextButton(onClick = on_view_all_clicked) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("View all", color = MaterialTheme.colorScheme.primary)
-                Icon(Icons.AutoMirrored.Outlined.ArrowForwardIos, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                Icon(Icons.AutoMirrored.Outlined.ArrowForwardIos, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
             }
         }
     }
@@ -281,12 +429,14 @@ fun SectionHeader(title: String, on_view_all_clicked: () -> Unit) {
 fun ServiceCard(title: String, subtitle: String) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        shape = RoundedCornerShape(20.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        )
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(20.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -294,7 +444,12 @@ fun ServiceCard(title: String, subtitle: String) {
                 Text(text = title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
                 Text(text = subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(Icons.AutoMirrored.Outlined.ArrowForwardIos, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            Icon(
+                Icons.AutoMirrored.Outlined.ArrowForwardIos, 
+                contentDescription = null, 
+                tint = MaterialTheme.colorScheme.primary, 
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }
@@ -303,59 +458,110 @@ fun ServiceCard(title: String, subtitle: String) {
 fun JoinAsFreelancerCard(navController: NavController) {
     Card(
         modifier = Modifier.fillMaxWidth().clickable { navController.navigate("freelancer_dashboard") },
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
+        )
     ) {
         Row(
-            modifier = Modifier.padding(16.dp).fillMaxWidth(),
+            modifier = Modifier.padding(20.dp).fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = "Join as Freelancer", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                Text(text = "Start earning today!", fontSize = 14.sp, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
+                Text(text = "Join as Freelancer", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = MaterialTheme.colorScheme.onPrimary)
+                Text(text = "Start earning today!", fontSize = 14.sp, color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f))
             }
             Button(
                 onClick = { navController.navigate("freelancer_dashboard") },
-                shape = RoundedCornerShape(8.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.onPrimary,
+                    contentColor = MaterialTheme.colorScheme.primary
+                )
             ) {
-                Text("Join Now")
+                Text("Join Now", fontWeight = FontWeight.Bold)
             }
         }
     }
 }
 
+
 @Composable
-fun FreelancerCard(name: String, category: String, imageRes: Int, rating: Double, onClick: () -> Unit) {
+fun FreelancerCard(name: String, category: String, imageUrl: String?, rating: Double, onClick: () -> Unit, onMessageClick: () -> Unit) {
     Card(
         modifier = Modifier.width(160.dp).clickable { onClick() },
         shape = RoundedCornerShape(12.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        )
     ) {
         Column {
             Box {
-                Image(
-                    painter = painterResource(id = imageRes),
-                    contentDescription = name,
-                    modifier = Modifier.height(120.dp).fillMaxWidth(),
-                    contentScale = ContentScale.Crop
-                )
+                val resolvedImageUrl = RetrofitClient.formatImageUrl(imageUrl)
+                if (resolvedImageUrl != null) {
+                    AsyncImage(
+                        model = resolvedImageUrl,
+                        contentDescription = name,
+                        modifier = Modifier.height(120.dp).fillMaxWidth(),
+                        contentScale = ContentScale.Crop,
+                        placeholder = painterResource(R.drawable.img),
+                        error = painterResource(R.drawable.img)
+                    )
+                } else {
+                    Image(
+                        painter = painterResource(id = R.drawable.img),
+                        contentDescription = name,
+                        modifier = Modifier.height(120.dp).fillMaxWidth(),
+                        contentScale = ContentScale.Crop
+                    )
+                }
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(4.dp)
-                        .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(text = rating.toString(), color = Color.White, fontSize = 10.sp)
-                    Icon(Icons.Default.Star, contentDescription = null, tint = Color.Yellow, modifier = Modifier.size(10.dp))
+                    Text(text = rating.toString(), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(2.dp))
+                    Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFFFD700), modifier = Modifier.size(10.dp))
+                }
+                
+                IconButton(
+                    onClick = onMessageClick,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .size(36.dp)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.9f), CircleShape)
+                        .border(1.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.Message, 
+                        contentDescription = null, 
+                        tint = MaterialTheme.colorScheme.onPrimary, 
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
             Column(modifier = Modifier.padding(8.dp)) {
-                Text(text = name, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
-                Text(text = category, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = name, 
+                    fontWeight = FontWeight.Bold, 
+                    fontSize = 14.sp, 
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
+                )
+                Text(
+                    text = category, 
+                    fontSize = 12.sp, 
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
             }
         }
     }
@@ -372,7 +578,8 @@ fun BottomNavigationBar(
     NavigationBar(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.primary
+        contentColor = MaterialTheme.colorScheme.primary,
+        tonalElevation = 8.dp
     ) {
         val items = listOf(
             BottomNavItem("home", Icons.Filled.Home, Icons.Outlined.Home, "Home"),
@@ -399,7 +606,14 @@ fun BottomNavigationBar(
                         launchSingleTop = true
                         restoreState = true
                     }
-                }
+                },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                )
             )
         }
     }
@@ -412,7 +626,6 @@ data class BottomNavItem(
     val label: String
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CustomSearchBar(value: String, onValueChange: (String) -> Unit, onSearch: () -> Unit) {
     OutlinedTextField(
@@ -426,7 +639,9 @@ fun CustomSearchBar(value: String, onValueChange: (String) -> Unit, onSearch: ()
             focusedBorderColor = MaterialTheme.colorScheme.primary,
             unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
             focusedContainerColor = MaterialTheme.colorScheme.surface,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surface
+            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+            unfocusedTextColor = MaterialTheme.colorScheme.onSurface
         ),
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),

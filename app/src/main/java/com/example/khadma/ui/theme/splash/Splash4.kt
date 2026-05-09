@@ -14,13 +14,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import android.content.Context
 import androidx.navigation.NavHostController
 import com.example.khadma.R
 import com.example.khadma.ui.theme.components.PageIndicator
 import com.example.khadma.ui.theme.theme.OrangeAccent
 
+import com.example.khadma.ui.theme.api.SessionManager
+
 @Composable
 fun Splash4(navController: NavHostController) {
+    val context = LocalContext.current
+    val sessionManager = SessionManager(context)
+    val isLoggedIn = sessionManager.isLoggedIn()
+
     Box(modifier = Modifier.fillMaxSize().background(Color.White)) {
         Column(
             modifier = Modifier
@@ -57,7 +66,11 @@ fun Splash4(navController: NavHostController) {
             PageIndicator(pageCount = 4, currentPage = 3)
             Spacer(modifier = Modifier.height(24.dp))
             Button(
-                onClick = { navController.navigate("choose_account") },
+                onClick = { 
+                    navController.navigate("choose_account") {
+                        popUpTo(0) { inclusive = true }
+                    }
+                },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)
             ) {
                 Text(text = "Get Started")

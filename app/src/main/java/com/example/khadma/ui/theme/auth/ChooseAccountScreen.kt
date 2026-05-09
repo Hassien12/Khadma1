@@ -136,7 +136,6 @@ fun ChooseAccountScreen(navController: NavController) {
             Button(
                 onClick = { 
                     val sharedPreferences = context.getSharedPreferences("khadma_prefs", Context.MODE_PRIVATE)
-                    // إذا لم يختار المستخدم، نضع قيمة افتراضية "home" أو نتركها
                     sharedPreferences.edit().putString("selected_role", selectedRole ?: "home").apply()
                     navController.navigate("login")
                 },

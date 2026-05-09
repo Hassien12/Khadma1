@@ -17,11 +17,19 @@ private val DarkColorScheme = darkColorScheme(
     tertiary = Pink80,
     background = DarkBackground,
     surface = DarkBackground,
+    surfaceVariant = Color(0xFF2C2C2C),
+    outlineVariant = Color(0xFF3E3E3E),
     onPrimary = DarkOnPrimary,
     onSecondary = Color.Black,
     onTertiary = Color.Black,
     onBackground = DarkOnBackground,
-    onSurface = DarkOnBackground
+    onSurface = DarkOnBackground,
+    primaryContainer = Color(0xFF3B0054),
+    onPrimaryContainer = Color(0xFFF3E5F5),
+    error = Color(0xFFF2B8B5),
+    onError = Color(0xFF601410),
+    errorContainer = Color(0xFF8C1D18),
+    onErrorContainer = Color(0xFFF9DEDC)
 )
 
 private val LightColorScheme = lightColorScheme(
@@ -30,18 +38,26 @@ private val LightColorScheme = lightColorScheme(
     tertiary = Pink40,
     background = Background,
     surface = Background,
+    surfaceVariant = Color(0xFFF5F5F5),
+    outlineVariant = Color(0xFFE0E0E0),
     onPrimary = Color.White,
     onSecondary = Color.Black,
     onTertiary = Color.Black,
     onBackground = Color.Black,
-    onSurface = Color.Black
+    onSurface = Color.Black,
+    primaryContainer = Color(0xFFF3E5F5),
+    onPrimaryContainer = PurplePrimary,
+    error = Color(0xFFB3261E),
+    onError = Color.White,
+    errorContainer = Color(0xFFF9DEDC),
+    onErrorContainer = Color(0xFF410E0B)
 )
 
 @Composable
 fun KhadmaTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = true,
+    // Disable dynamic color to maintain brand consistency
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {

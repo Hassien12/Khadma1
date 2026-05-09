@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,20 +20,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
+import com.example.khadma.ui.theme.api.RetrofitClient
+import kotlinx.coroutines.launch
+import com.example.khadma.ui.theme.api.JobItem
 import com.example.khadma.ui.theme.theme.OrangeAccent
 import com.example.khadma.ui.theme.theme.PurplePrimary
-
-data class JobPost(
-    val id: Int,
-    val title: String,
-    val postTime: String,
-    val budget: String,
-    val description: String,
-    val tags: List<String>
-)
+import com.example.khadma.ui.theme.home.BottomNavigationBar
 
 @Composable
 fun DiscoverScreen(navController: NavController) {
+    val context = LocalContext.current
+    var userName by remember { mutableStateOf("User") }
+    var userEmail by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        val sharedPreferences = context.getSharedPreferences("khadma_prefs", Context.MODE_PRIVATE)
+        userName = sharedPreferences.getString("user_name", "User") ?: "User"
+        userEmail = sharedPreferences.getString("user_email", "") ?: ""
+    }
+
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         // Top Background Half
         Box(
@@ -41,13 +49,13 @@ fun DiscoverScreen(navController: NavController) {
                 .height(180.dp)
                 .background(
                     brush = Brush.verticalGradient(
-                        colors = listOf(MaterialTheme.colorScheme.primary, OrangeAccent)
-                    )
+                        colors = listOf(PurplePrimary, OrangeAccent),
+                    ),
                 )
         )
 
         Column(modifier = Modifier.fillMaxSize()) {
-            HomeHeader(navController)
+            HomeHeader(navController, userName, userEmail)
             DiscoverContent(navController)
         }
         BottomNavigationBar(
@@ -61,59 +69,62 @@ fun DiscoverScreen(navController: NavController) {
 @Composable
 fun DiscoverContent(navController: NavController) {
     var searchQuery by remember { mutableStateOf("") }
-    var selectedTabIndex by remember { mutableStateOf(0) }
+    var selectedTabIndex by remember { mutableIntStateOf(0) }
+    val context = LocalContext.current
+    var jobsList by remember { mutableStateOf<List<JobItem>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(value = false) }
+    val scope = rememberCoroutineScope()
 
-    // قائمة البيانات التجريبية
-    val allJobs = remember {
-        listOf(
-            JobPost(
-                id = 1,
-                title = "Need UI designer to create 12 Screens",
-                postTime = "12 mins ago",
-                budget = "200$",
-                description = "Design a user interface for an all-encompassing freelance gig platform app.",
-                tags = listOf("UI/UX", "App design", "Figma")
-            ),
-            JobPost(
-                id = 2,
-                title = "Graphic Designer for Brand Identity",
-                postTime = "30 mins ago",
-                budget = "260$",
-                description = "In search of a creative graphic designer to revamp our brand identity.",
-                tags = listOf("Branding", "Logo", "Illustrator")
-            ),
-            JobPost(
-                id = 3,
-                title = "Android Developer for E-commerce App",
-                postTime = "1 hour ago",
-                budget = "1500$",
-                description = "Looking for an expert Kotlin developer to build a modern shopping app.",
-                tags = listOf("Kotlin", "Android", "MVVM")
-            ),
-            JobPost(
-                id = 4,
-                title = "Backend Developer (Node.js)",
-                postTime = "2 hours ago",
-                budget = "800$",
-                description = "Need a backend developer to create REST APIs using Express and MongoDB.",
-                tags = listOf("Node.js", "API", "MongoDB")
-            )
-        )
-    }
-
-    // تصفية القائمة بناءً على نص البحث
-    val filteredJobs = if (searchQuery.isEmpty()) {
-        allJobs
-    } else {
-        allJobs.filter { 
-            it.title.contains(searchQuery, ignoreCase = true) || 
-            it.tags.any { tag -> tag.contains(searchQuery, ignoreCase = true) } 
+    LaunchedEffect(searchQuery, selectedTabIndex) {
+        isLoading = true
+        scope.launch {
+            try {
+                val apiService = RetrofitClient.getClient(context)
+                
+                // 1. محاولة جلب الوظائف من api/Jobs
+                val response = apiService.getJobs(search = searchQuery.ifEmpty { null })
+                var list = response.jobCards ?: emptyList()
+                val servicesCount = response.services?.size ?: 0
+                
+                android.util.Log.d("API_DEBUG", "api/Jobs -> Jobs: ${list.size}, Categories: $servicesCount")
+                
+                // 2. إذا كانت القائمة فارغة، نحاول جلبها من api/Home/Discover أو api/Home
+                if (list.isEmpty()) {
+                    android.util.Log.d("API_DEBUG", "Trying fallback to api/Home/Discover...")
+                    val discoverRes = apiService.getDiscoverData()
+                    list = discoverRes.jobCards ?: emptyList()
+                    android.util.Log.d("API_DEBUG", "api/Home/Discover -> Jobs: ${list.size}")
+                }
+                
+                if (list.isEmpty()) {
+                    android.util.Log.d("API_DEBUG", "Trying fallback to api/Home...")
+                    val homeRes = apiService.getHomeData()
+                    if (homeRes.isSuccess) {
+                        list = homeRes.data?.jobCards ?: emptyList()
+                    }
+                    android.util.Log.d("API_DEBUG", "api/Home -> Jobs: ${list.size}")
+                }
+                
+                // 3. ترتيب النتائج إذا كان التبويب المختار هو "الأحدث"
+                if (selectedTabIndex == 1) {
+                    list = list.sortedByDescending { it.createdAt ?: "" }
+                }
+                
+                jobsList = list
+            } catch (e: Exception) {
+                android.util.Log.e("API_DEBUG", "Error fetching jobs: ${e.message}")
+            } finally {
+                isLoading = false
+            }
         }
     }
 
+    val filteredJobs = jobsList // API already filters, so no need to filter again locally unless needed for extra logic
+
+
     Surface(
         modifier = Modifier.fillMaxSize(),
-        shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         color = MaterialTheme.colorScheme.background
     ) {
         LazyColumn(
@@ -122,44 +133,73 @@ fun DiscoverContent(navController: NavController) {
         ) {
             item {
                 Spacer(modifier = Modifier.height(20.dp))
-                CustomSearchBar(value = searchQuery, onValueChange = { searchQuery = it })
+                CustomSearchBar(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = "Search jobs..."
+                )
             }
             item {
-                SecondaryTabRow(
+                TabRow(
                     selectedTabIndex = selectedTabIndex,
                     containerColor = Color.Transparent,
                     contentColor = MaterialTheme.colorScheme.primary,
-                    divider = {}
+                    divider = {},
+                    indicator = { tabPositions ->
+                        if (selectedTabIndex < tabPositions.size) {
+                            TabRowDefaults.SecondaryIndicator(
+                                Modifier.tabIndicatorOffset(tabPositions[selectedTabIndex]),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                 ) {
                     Tab(
                         selected = selectedTabIndex == 0,
                         onClick = { selectedTabIndex = 0 },
-                        text = { Text("Most Relevant", fontWeight = if(selectedTabIndex == 0) FontWeight.Bold else FontWeight.Normal) }
+                        text = { Text("Most Relevant", fontWeight = if(selectedTabIndex == 0) FontWeight.Bold else FontWeight.Normal) },
+                        selectedContentColor = MaterialTheme.colorScheme.primary,
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Tab(
                         selected = selectedTabIndex == 1,
                         onClick = { selectedTabIndex = 1 },
-                        text = { Text("Recently Posted", fontWeight = if(selectedTabIndex == 1) FontWeight.Bold else FontWeight.Normal) }
+                        text = { Text("Recently Posted", fontWeight = if(selectedTabIndex == 1) FontWeight.Bold else FontWeight.Normal) },
+                        selectedContentColor = MaterialTheme.colorScheme.primary,
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
             
             // عرض النتائج المفلترة
-            if (filteredJobs.isEmpty()) {
+            if (isLoading) {
                 item {
                     Box(modifier = Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) {
-                        Text("No results found for \"$searchQuery\"", color = Color.Gray)
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            } else if (filteredJobs.isEmpty()) {
+                item {
+                    Box(modifier = Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) {
+                        Text("No results found for \"$searchQuery\"", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             } else {
                 items(filteredJobs) { job ->
+                    val budgetText = when (val b = job.budget) {
+                        is Number -> if ((job.budgetMax ?: 0.0) > b.toDouble()) "$b$ - ${job.budgetMax}$" else "$b$"
+                        is String -> b
+                        else -> "${job.budget ?: 0.0}$"
+                    }
                     JobPostCard(
-                        title = job.title,
-                        postTime = job.postTime,
-                        budget = job.budget,
-                        description = job.description,
-                        tags = job.tags
-                    )
+                        title = job.title ?: "No Title",
+                        postTime = job.createdAt ?: "",
+                        budget = budgetText,
+                        description = job.description ?: "",
+                        tags = if (job.category != null) listOf(job.category) else emptyList()
+                    ) {
+                        navController.navigate("job_detail/${job.id}")
+                    }
                 }
             }
             
@@ -171,20 +211,20 @@ fun DiscoverContent(navController: NavController) {
 }
 
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun JobPostCard(
     title: String,
     postTime: String,
     budget: String,
     description: String,
-    tags: List<String>
+    tags: List<String>,
+    onClick: () -> Unit = {}
 ) {
-    var isBookmarked by remember { mutableStateOf(false) }
+    var isBookmarked by remember { mutableStateOf(value = false) }
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth().clickable { onClick() },
+        shape = RoundedCornerShape(20.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
@@ -200,21 +240,21 @@ fun JobPostCard(
             }
             Text(text = "Posted $postTime", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(modifier = Modifier.height(4.dp))
-            Text(text = "Budget: $budget", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Text(text = "Budget: $budget", fontWeight = FontWeight.Bold, color = PurplePrimary)
             Spacer(modifier = Modifier.height(8.dp))
             Text(text = description, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(modifier = Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 tags.take(3).forEach {
                     Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                        shape = RoundedCornerShape(8.dp),
+                        color = PurplePrimary.copy(alpha = 0.1f)
                     ) {
                         Text(
                             text = it, 
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             fontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = PurplePrimary,
                             fontWeight = FontWeight.Medium
                         )
                     }

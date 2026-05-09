@@ -9,12 +9,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -22,11 +24,88 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
+import com.example.khadma.ui.theme.api.RetrofitClient
+import com.example.khadma.ui.theme.api.ReportSummaryResponse
+import kotlinx.coroutines.launch
+import com.example.khadma.ui.theme.theme.PurplePrimary
+
+// Helper extension function outside the screen to map JobItem to JobOrderItem
+fun com.example.khadma.ui.theme.api.JobItem.toOrderItem() = com.example.khadma.ui.theme.api.JobOrderItem(
+    id = this.id.toString(),
+    jobId = this.id.toString(),
+    title = this.title ?: "Untitled Project",
+    description = this.description ?: "",
+    status = this.status ?: "Open",
+    amount = when(val b = this.budget) {
+        is Number -> b.toDouble()
+        is String -> b.filter { it.isDigit() || it == '.' }.toDoubleOrNull() ?: 0.0
+        else -> 0.0
+    },
+    date = this.createdAt,
+    category = this.category
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FreelancerDashboardScreen(navController: NavController) {
     var selectedFilter by remember { mutableStateOf("Pending") }
+    var reportSummary by remember { mutableStateOf<ReportSummaryResponse?>(null) }
+    var isLoading by remember { mutableStateOf(false) }
+
+    var isProfileMissing by remember { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    
+    var ongoingJobsList by remember { mutableStateOf<List<com.example.khadma.ui.theme.api.JobOrderItem>>(emptyList()) }
+    var pendingJobsList by remember { mutableStateOf<List<com.example.khadma.ui.theme.api.JobOrderItem>>(emptyList()) }
+    var completedJobsList by remember { mutableStateOf<List<com.example.khadma.ui.theme.api.JobOrderItem>>(emptyList()) }
+
+    fun loadDashboardData() {
+        isLoading = true
+        scope.launch {
+            try {
+                val apiService = RetrofitClient.getClient(context)
+                
+                // 1. جلب ملخص التقارير (الإحصائيات)
+                val summaryRes = apiService.getReportSummary()
+                if (summaryRes.isSuccess && summaryRes.data != null) {
+                    reportSummary = summaryRes.data
+                    isProfileMissing = false
+                    android.util.Log.d("FreelancerDashboard", "Summary: Earnings=${reportSummary?.totalEarnings}, Rating=${reportSummary?.rating}")
+                } else if (!summaryRes.isSuccess) {
+                    // إذا كان الطلب غير ناجح، قد يكون بسبب عدم اكتمال الملف الشخصي
+                    isProfileMissing = true
+                }
+
+                // 2. جلب الطلبات الفعلية من السيرفر
+                val ordersRes = apiService.getMyOrders()
+                if (ordersRes.isSuccess && ordersRes.data != null) {
+                    val allOrders = ordersRes.data
+                    android.util.Log.d("FreelancerDashboard", "Total Orders Fetched: ${allOrders.size}")
+
+                    // تقسيم الطلبات حسب حالتها الحقيقية القادمة من السيرفر
+                    pendingJobsList = allOrders.filter { it.status?.contains("Pending", ignoreCase = true) == true }.map { it.toOrderItem() }
+                    ongoingJobsList = allOrders.filter { it.status?.contains("InProgress", ignoreCase = true) == true || it.status?.contains("Open", ignoreCase = true) == true }.map { it.toOrderItem() }
+                    completedJobsList = allOrders.filter { it.status?.contains("Completed", ignoreCase = true) == true }.map { it.toOrderItem() }
+
+                    android.util.Log.d("FreelancerDashboard", "Split: Pending=${pendingJobsList.size}, Ongoing=${ongoingJobsList.size}, Completed=${completedJobsList.size}")
+                }
+
+            } catch (e: Exception) {
+                android.util.Log.e("FreelancerDashboard", "Error loading dashboard", e)
+                scope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                    android.widget.Toast.makeText(context, "Error: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                isLoading = false
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        loadDashboardData()
+    }
 
     Scaffold(
         topBar = {
@@ -56,26 +135,50 @@ fun FreelancerDashboardScreen(navController: NavController) {
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            if (isProfileMissing) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Default.AccountCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
+                            Spacer(Modifier.height(12.dp))
+                            Text("Complete Your Profile", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text("You need to set up your professional info to start seeing your dashboard statistics.", textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 13.sp, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
+                            Spacer(Modifier.height(16.dp))
+                            Button(onClick = { navController.navigate("profile") }) {
+                                Text("Go to Profile")
+                            }
+                        }
+                    }
+                }
+            }
+
             item { Spacer(modifier = Modifier.height(8.dp)) }
             
-            // Stats Row: Total Jobs Applied, Ongoing Jobs, Completed
+            // Stats Row
             item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
                     item {
                         DashboardStatCard(
-                            modifier = Modifier.width(130.dp),
-                            value = "24",
-                            label = "Total Jobs Applied",
-                            containerColor = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.width(150.dp),
+                            value = (reportSummary?.completedJobs ?: 0).plus(reportSummary?.ongoingJobs ?: 0).toString(),
+                            label = "Total Jobs",
+                            containerColor = PurplePrimary,
                             contentColor = Color.White,
-                            icon = Icons.Default.Work,
+                            icon = Icons.Default.BusinessCenter,
                             iconBg = Color.White.copy(alpha = 0.2f)
                         )
                     }
                     item {
                         DashboardStatCard(
-                            modifier = Modifier.width(130.dp),
-                            value = "5",
+                            modifier = Modifier.width(150.dp),
+                            value = reportSummary?.ongoingJobs?.toString() ?: "0",
                             label = "Ongoing Jobs",
                             containerColor = MaterialTheme.colorScheme.surface,
                             contentColor = MaterialTheme.colorScheme.onSurface,
@@ -86,9 +189,9 @@ fun FreelancerDashboardScreen(navController: NavController) {
                     }
                     item {
                         DashboardStatCard(
-                            modifier = Modifier.width(130.dp),
-                            value = "18",
-                            label = "Completed",
+                            modifier = Modifier.width(150.dp),
+                            value = reportSummary?.completedJobs?.toString() ?: "0",
+                            label = "Completed Jobs",
                             containerColor = MaterialTheme.colorScheme.surface,
                             contentColor = MaterialTheme.colorScheme.onSurface,
                             icon = Icons.Default.CheckCircle,
@@ -99,24 +202,24 @@ fun FreelancerDashboardScreen(navController: NavController) {
                 }
             }
 
-            // Small Stats Row: Weekly Hours & Earnings
+            // Small Stats Row
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     InfoChip(
                         modifier = Modifier.weight(1f), 
-                        icon = Icons.Default.Timer, 
-                        label = "Weekly Hours", 
-                        value = "32.5 hrs", 
-                        iconColor = MaterialTheme.colorScheme.primary,
-                        bgColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.05f)
+                        icon = Icons.Default.Star, 
+                        label = "Rating", 
+                        value = "${reportSummary?.rating ?: 0.0}", 
+                        iconColor = PurplePrimary,
+                        bgColor = MaterialTheme.colorScheme.surfaceVariant
                     )
                     InfoChip(
-                        modifier = Modifier.weight(1f).clickable { navController.navigate("earnings") }, 
-                        icon = Icons.Default.TrendingUp, 
-                        label = "Earnings This Month", 
-                        value = "$4,850", 
+                        modifier = Modifier.weight(1f), 
+                        icon = Icons.AutoMirrored.Filled.TrendingUp, 
+                        label = "Total Earnings", 
+                        value = "$${reportSummary?.totalEarnings ?: 0.0}",
                         iconColor = Color(0xFF4CAF50),
-                        bgColor = Color(0xFF4CAF50).copy(alpha = 0.05f)
+                        bgColor = MaterialTheme.colorScheme.surfaceVariant
                     )
                 }
             }
@@ -137,51 +240,55 @@ fun FreelancerDashboardScreen(navController: NavController) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Recent Applications", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onBackground)
-                    TextButton(onClick = { /* Could navigate to a filtered list */ }) {
-                        Text("View All", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+                    Text(
+                        text = when(selectedFilter) {
+                            "Pending" -> "Pending Applications"
+                            "In-Progress" -> "Jobs In-Progress"
+                            "Completed" -> "Completed Jobs"
+                            else -> "Recent Applications"
+                        }, 
+                        fontWeight = FontWeight.Bold, 
+                        fontSize = 16.sp, 
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    TextButton(onClick = { navController.navigate("proposals") }) {
+                        Text("View All", color = PurplePrimary, fontSize = 12.sp)
                     }
                 }
             }
 
-            // Application Cards based on design
-            item {
-                ApplicationCard(
-                    title = "Mobile App UI/UX Design",
-                    status = "Pending",
-                    statusColor = Color(0xFFFFB74D),
-                    date = "Posted 2 days ago",
-                    price = "$800 - $1,200",
-                    duration = "2 weeks",
-                    buttonText = "View Details",
-                    onClick = { /* Detail action */ }
-                )
+            // Application Cards (Filtered)
+            val currentList = when(selectedFilter) {
+                "Pending" -> pendingJobsList
+                "In-Progress" -> ongoingJobsList
+                else -> completedJobsList
             }
 
-            item {
-                ApplicationCard(
-                    title = "E-commerce Website Development",
-                    status = "In-Progress",
-                    statusColor = MaterialTheme.colorScheme.primary,
-                    date = "Posted 5 days ago",
-                    price = "$2,500 Fixed",
-                    duration = "4 weeks",
-                    buttonText = "Submit Work",
-                    onClick = { /* Submit work action */ }
-                )
-            }
-
-            item {
-                ApplicationCard(
-                    title = "Logo Design for Tech Startup",
-                    status = "Completed",
-                    statusColor = Color(0xFF4CAF50),
-                    date = "Posted 1 week ago",
-                    price = "$300 Fixed",
-                    duration = "1 week",
-                    buttonText = "View Receipt",
-                    onClick = { /* View receipt action */ }
-                )
+            if (currentList.isEmpty() && !isLoading) {
+                item {
+                    Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+                        Text("No jobs found in this category", color = Color.Gray)
+                    }
+                }
+            } else {
+                items(currentList.size) { index ->
+                    val job = currentList[index]
+                    ApplicationCard(
+                        title = job.title,
+                        status = job.status,
+                        statusColor = when {
+                            job.status.contains("Completed", ignoreCase = true) -> Color(0xFF4CAF50)
+                            job.status.contains("InProgress", ignoreCase = true) || job.status.contains("Open", ignoreCase = true) -> PurplePrimary
+                            else -> Color(0xFFFFB74D) // Pending or other
+                        },
+                        date = job.date ?: "No date",
+                        price = "$${job.amount}",
+                        duration = job.category ?: "General",
+                        buttonText = if(job.status.contains("InProgress", ignoreCase = true)) "Submit Work" else "View Details",
+                        onClick = { navController.navigate("order_tracking/${job.id}") }
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
             }
 
             // Find Next Project Banner
@@ -206,23 +313,28 @@ fun DashboardStatCard(
     iconBg: Color
 ) {
     Card(
-        modifier = modifier.height(130.dp),
-        shape = RoundedCornerShape(16.dp),
+        modifier = modifier.height(140.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
-                    .background(iconBg, RoundedCornerShape(8.dp)),
+                    .size(42.dp)
+                    .background(iconBg, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(20.dp))
+                Icon(icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(22.dp))
             }
             Column {
-                Text(text = value, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = contentColor)
-                Text(text = label, fontSize = 11.sp, color = contentColor.copy(alpha = 0.7f), lineHeight = 14.sp)
+                Text(text = value, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = contentColor)
+                Text(
+                    text = label, 
+                    fontSize = 11.sp, 
+                    color = contentColor.copy(alpha = 0.7f),
+                    fontWeight = FontWeight.Medium
+                )
             }
         }
     }
@@ -231,17 +343,20 @@ fun DashboardStatCard(
 @Composable
 fun InfoChip(modifier: Modifier, icon: ImageVector, label: String, value: String, iconColor: Color, bgColor: Color) {
     Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
+        modifier = modifier.height(70.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = bgColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
-        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(8.dp))
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), 
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(20.dp))
+            Spacer(modifier = Modifier.width(12.dp))
             Column {
-                Text(text = label, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(text = value, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text(text = label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Normal)
+                Text(text = value, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             }
         }
     }
@@ -251,30 +366,31 @@ fun InfoChip(modifier: Modifier, icon: ImageVector, label: String, value: String
 fun DashboardFilterChip(text: String, isSelected: Boolean, onClick: () -> Unit) {
     Surface(
         modifier = Modifier.clickable { onClick() },
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(16.dp),
         color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-        border = if (isSelected) null else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = if (isSelected) null else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = if (isSelected) 4.dp else 0.dp
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 when(text) {
                     "Pending" -> Icons.Default.Pending
-                    "In-Progress" -> Icons.Default.WorkOutline
-                    else -> Icons.Default.CheckCircleOutline
+                    "In-Progress" -> Icons.Default.Update
+                    else -> Icons.Default.TaskAlt
                 },
                 contentDescription = null,
-                modifier = Modifier.size(14.dp),
-                tint = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                modifier = Modifier.size(18.dp),
+                tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = text,
-                color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium
+                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
             )
         }
     }
@@ -346,7 +462,9 @@ fun SearchProjectBanner(navController: NavController) {
     Card(
         modifier = Modifier.fillMaxWidth().clickable { navController.navigate("discover") },
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary)
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer
+        )
     ) {
         Column(
             modifier = Modifier.padding(24.dp),
@@ -354,31 +472,39 @@ fun SearchProjectBanner(navController: NavController) {
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .background(Color.White.copy(alpha = 0.1f), CircleShape)
-                    .padding(8.dp),
+                    .size(56.dp)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f), CircleShape)
+                    .padding(12.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     Icons.Default.Search, 
                     contentDescription = null, 
-                    tint = Color.White,
-                    modifier = Modifier.size(24.dp)
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(28.dp)
                 )
             }
             Spacer(modifier = Modifier.height(16.dp))
-            Text("Find Your Next Project", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            Text(
+                "Find Your Next Project", 
+                color = MaterialTheme.colorScheme.onPrimaryContainer, 
+                fontWeight = FontWeight.Bold, 
+                fontSize = 20.sp
+            )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 "Browse thousands of jobs matching your skills",
-                color = Color.White.copy(alpha = 0.8f),
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
                 fontSize = 13.sp,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
             Spacer(modifier = Modifier.height(24.dp))
             Button(
                 onClick = { navController.navigate("discover") },
-                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = MaterialTheme.colorScheme.primary),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary, 
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
                 contentPadding = PaddingValues(vertical = 12.dp)
@@ -400,15 +526,14 @@ fun FreelancerBottomNavigationBar(navController: NavController) {
         tonalElevation = 8.dp
     ) {
         val items = listOf(
-            BottomNavItem("home", Icons.Filled.Home, Icons.Outlined.Home, "Home"),
+            BottomNavItem("freelancer_dashboard", Icons.Filled.Home, Icons.Outlined.Home, "Home"),
             BottomNavItem("discover", Icons.Filled.Search, Icons.Outlined.Search, "Discover"),
             BottomNavItem("earnings", Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet, "Earnings"),
-            BottomNavItem("messages", Icons.Filled.Message, Icons.Outlined.Message, "Messages"),
             BottomNavItem("settings", Icons.Filled.Settings, Icons.Outlined.Settings, "Settings")
         )
 
         items.forEach { item ->
-            val selected = currentRoute?.startsWith(item.route) == true
+            val selected = currentRoute == item.route
             NavigationBarItem(
                 icon = { Icon(if (selected) item.selectedIcon else item.unselectedIcon, contentDescription = item.label) },
                 label = { Text(item.label, fontSize = 10.sp) },
@@ -419,7 +544,14 @@ fun FreelancerBottomNavigationBar(navController: NavController) {
                         launchSingleTop = true
                         restoreState = true
                     }
-                }
+                },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = PurplePrimary,
+                    selectedTextColor = PurplePrimary,
+                    unselectedIconColor = Color.Gray,
+                    unselectedTextColor = Color.Gray,
+                    indicatorColor = PurplePrimary.copy(alpha = 0.1f)
+                )
             )
         }
     }

@@ -1,5 +1,7 @@
 package com.example.khadma.ui.theme.home
 
+import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -8,35 +10,69 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
+import coil.compose.AsyncImage
 import com.example.khadma.R
+import com.example.khadma.ui.theme.api.FreelancerListItem
+import com.example.khadma.ui.theme.api.RetrofitClient
 import com.example.khadma.ui.theme.theme.PurplePrimary
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TopRatedFreelancersScreen(navController: NavController) {
+    val context = LocalContext.current
+    var freelancers by remember { mutableStateOf<List<FreelancerListItem>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
+    var searchQuery by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(searchQuery) {
+        isLoading = true
+        scope.launch {
+            try {
+                val response = RetrofitClient.getClient(context).getFreelancers(
+                    type = if (searchQuery.isNotEmpty()) "Name" else null,
+                    value = if (searchQuery.isNotEmpty()) searchQuery else null
+                )
+                if (response.isSuccess) {
+                    freelancers = response.data?.providers ?: emptyList()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(context, "Error fetching freelancers", Toast.LENGTH_SHORT).show()
+            } finally {
+                isLoading = false
+            }
+        }
+    }
+
+    val filteredList = freelancers // API filters now
+
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Top-rated freelancers", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -56,8 +92,8 @@ fun TopRatedFreelancersScreen(navController: NavController) {
         ) {
             item {
                 OutlinedTextField(
-                    value = "",
-                    onValueChange = {},
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
                     placeholder = { Text("Search for a freelancer", color = Color.Gray) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
                     modifier = Modifier.fillMaxWidth(),
@@ -71,121 +107,94 @@ fun TopRatedFreelancersScreen(navController: NavController) {
                 )
             }
 
-            val freelancers = listOf(
-                FreelancerDetails(1, "Michael Chen", "Full-stack developer",
-                    R.drawable.chat, 5.0f, "$4,500", 127, "14 days", "I have 8+ years of experience in full-stack development with React, Node.js, and PostgreSQL. I've delivered similar projects for Fortune 500 companies and can provide a comprehensive solution that exceeds your requirements.."),
-                FreelancerDetails(2, "Sarah Johnson", "Senior developer",
-                    R.drawable.chat, 4.9f, "$3,800", 89, "10 days", "As a senior developer with expertise in modern web technologies, I can deliver a scalable and maintainable solution. My approach focuses on clean code, performance optimization, and thorough testing..."),
-                FreelancerDetails(3, "Will Parker", "UX designer",
-                    R.drawable.chat, 4.4f, "$45 / hour", 140, "15 days", "Experienced UX designer focusing on user-centered design principles."),
-                FreelancerDetails(4, "Alan Robert", "Graphics designer",
-                    R.drawable.chat, 4.2f, "$38 / hour", 102, "7 days", "Creative graphics designer with a passion for visual storytelling."),
-                FreelancerDetails(5, "Ran Williams", "Youtube Thumbnail designer",
-                    R.drawable.chat, 4.8f, "$26 / hour", 33, "3 days", "Specialized in creating eye-catching thumbnails that drive engagement.")
-            )
-
-            items(freelancers) { freelancer ->
-                FreelancerListItem(freelancer, navController)
+            if (isLoading) {
+                item {
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+            } else if (filteredList.isEmpty()) {
+                item {
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text("No freelancers found", color = Color.Gray)
+                    }
+                }
+            } else {
+                items(filteredList) { freelancer ->
+                    FreelancerItemRow(freelancer, navController)
+                }
             }
         }
     }
 }
 
-data class FreelancerDetails(
-    val id: Int,
-    val name: String,
-    val role: String,
-    val imageRes: Int,
-    val rating: Float,
-    val rate: String,
-    val reviews: Int,
-    val deliveryTime: String,
-    val description: String
-)
-
 @Composable
-fun FreelancerListItem(freelancer: FreelancerDetails, navController: NavController) {
+fun FreelancerItemRow(freelancer: FreelancerListItem, navController: NavController) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth().clickable { navController.navigate("profile/${freelancer.id}") },
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(2.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Image(
-                    painter = painterResource(id = freelancer.imageRes),
-                    contentDescription = freelancer.name,
-                    modifier = Modifier
-                        .size(60.dp)
-                        .clip(CircleShape),
-                    contentScale = ContentScale.Crop
-                )
-                Spacer(modifier = Modifier.width(16.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(freelancer.name, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        repeat(5) { index ->
-                            Icon(
-                                Icons.Filled.Star,
-                                contentDescription = null,
-                                tint = if (index < freelancer.rating.toInt()) Color(0xFFFFC107) else Color.LightGray,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "${freelancer.rating} (${freelancer.reviews} reviews)",
-                            color = Color.Gray,
-                            fontSize = 12.sp
-                        )
-                    }
-                }
-            }
-            
-            Spacer(modifier = Modifier.height(12.dp))
-            
-            Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
-                    color = Color(0xFFE8F5E9),
-                    shape = RoundedCornerShape(16.dp)
+                    modifier = Modifier.size(65.dp),
+                    shape = CircleShape,
+                    color = Color(0xFFF5F5F5),
+                    border = BorderStroke(1.dp, PurplePrimary.copy(alpha = 0.2f))
                 ) {
-                    Text(
-                        text = freelancer.rate,
-                        color = Color(0xFF2E7D32),
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        fontSize = 14.sp
+                    AsyncImage(
+                        model = freelancer.profileImageUrl ?: R.drawable.happy,
+                        contentDescription = freelancer.fullName,
+                        modifier = Modifier.fillMaxSize().clip(CircleShape),
+                        contentScale = ContentScale.Crop,
+                        error = painterResource(R.drawable.happy)
                     )
                 }
                 Spacer(modifier = Modifier.width(16.dp))
-                Icon(Icons.Default.AccessTime, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(text = freelancer.deliveryTime, color = Color.Gray, fontSize = 14.sp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = freelancer.fullName, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = Color.Black)
+                    Text(text = freelancer.jobTitle ?: "Freelancer", color = PurplePrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                        Icon(Icons.Filled.Star, contentDescription = null, tint = Color(0xFFFFC107), modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(text = "${freelancer.rating}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.Black)
+                    }
+                }
+                Surface(
+                    color = Color(0xFFE8F5E9),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(
+                        text = "$${freelancer.hourlyRate ?: 0}/hr",
+                        color = Color(0xFF2E7D32),
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        fontSize = 13.sp
+                    )
+                }
             }
-
-            Spacer(modifier = Modifier.height(12.dp))
             
-            Text(
-                text = freelancer.description,
-                color = Color.DarkGray,
-                fontSize = 14.sp,
-                lineHeight = 20.sp
-            )
-
             Spacer(modifier = Modifier.height(16.dp))
             
-            Button(
-                onClick = { navController.navigate("profile/${freelancer.id}") },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
-                shape = RoundedCornerShape(8.dp)
-            ) {
-                Text("View Profile", color = Color.White, fontWeight = FontWeight.Bold)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.AccessTime, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = "Available Now", color = Color.Gray, fontSize = 12.sp)
+                }
+                
+                Text(
+                    text = "View Profile", 
+                    color = PurplePrimary, 
+                    fontWeight = FontWeight.ExtraBold, 
+                    fontSize = 14.sp,
+                    modifier = Modifier.clickable { navController.navigate("profile/${freelancer.id}") }
+                )
             }
         }
     }

@@ -1,10 +1,10 @@
 package com.example.khadma.ui.theme.splash
 
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -19,6 +19,16 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun Screen3(navController: NavController) {
+    val infiniteTransition = rememberInfiniteTransition(label = "rotation")
+    val rotation by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ), label = "rotation"
+    )
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -28,7 +38,7 @@ fun Screen3(navController: NavController) {
         Box(
             modifier = Modifier
                 .size(100.dp)
-                .rotate(45f)
+                .rotate(rotation + 45f)
                 .clip(RoundedCornerShape(12.dp))
                 .background(
                     brush = Brush.linearGradient(
@@ -39,7 +49,7 @@ fun Screen3(navController: NavController) {
     }
 
     LaunchedEffect(key1 = true) {
-        delay(600L)
+        delay(900L)
         navController.navigate("screen4") {
             popUpTo("screen3") { inclusive = true }
         }

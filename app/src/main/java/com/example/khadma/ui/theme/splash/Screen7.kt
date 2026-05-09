@@ -1,9 +1,9 @@
 package com.example.khadma.ui.theme.splash
 
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -19,6 +19,18 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun Screen7(navController: NavController) {
+    val offsetY = remember { Animatable(-300f) }
+    
+    LaunchedEffect(Unit) {
+        offsetY.animateTo(
+            targetValue = 0f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioLowBouncy,
+                stiffness = Spring.StiffnessLow
+            )
+        )
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -26,6 +38,7 @@ fun Screen7(navController: NavController) {
     ) {
         Box(
             modifier = Modifier
+                .offset(y = offsetY.value.dp)
                 .fillMaxWidth()
                 .fillMaxHeight(0.35f)
                 .clip(VeeShape())
@@ -38,7 +51,7 @@ fun Screen7(navController: NavController) {
     }
 
     LaunchedEffect(key1 = true) {
-        delay(1000L)
+        delay(1500L)
         navController.navigate("screen8") {
             popUpTo("screen7") { inclusive = true }
         }

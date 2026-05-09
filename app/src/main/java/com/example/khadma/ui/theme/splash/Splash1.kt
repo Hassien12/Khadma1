@@ -21,12 +21,21 @@ import com.example.khadma.ui.theme.components.PageIndicator
 import com.example.khadma.ui.theme.theme.OrangeAccent
 import com.example.khadma.ui.theme.theme.PurplePrimary
 
+import com.example.khadma.ui.theme.api.SessionManager
+import androidx.compose.runtime.remember
+
 @Composable
 fun Splash1(navController: NavHostController) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val sessionManager = remember { SessionManager(context) }
+    val isLoggedIn = sessionManager.isLoggedIn()
+
     Box(modifier = Modifier.fillMaxSize().background(Color.White)) {
-        // زر التخطي (Skip) يذهب الآن إلى صفحة اختيار الحساب بدلاً من تسجيل الدخول مباشرة
+        // زر التخطي يوجه الآن دائماً لصفحة تسجيل الدخول
         TextButton(
-            onClick = { navController.navigate("choose_account") { popUpTo(0) } },
+            onClick = { 
+                navController.navigate("choose_account") { popUpTo(0) }
+            },
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = 40.dp, end = 24.dp)
