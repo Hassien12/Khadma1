@@ -4,7 +4,10 @@ import android.widget.Toast
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -12,12 +15,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -30,443 +39,458 @@ import com.example.khadma.ui.theme.api.RetrofitClient
 import com.example.khadma.ui.theme.api.JobOrderItem
 import com.example.khadma.ui.theme.theme.OrangeAccent
 import com.example.khadma.ui.theme.theme.PurplePrimary
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PaymentScreen(navController: NavController, orderId: Int? = null, isJobOrder: Boolean = true) {
-    var selectedOption by remember { mutableStateOf("Visa") }
-    var cardNumber by remember { mutableStateOf("") }
-    var expiryDate by remember { mutableStateOf("") }
-    var cvv by remember { mutableStateOf("") }
-    var isLoading by remember { mutableStateOf(false) }
-    
-    var order by remember { mutableStateOf<JobOrderItem?>(null) }
-    var isFetching by remember { mutableStateOf(true) }
-
+fun PaymentScreen(
+    navController: NavController,
+    orderId: Int? = null,
+    isJobOrder: Boolean = true,
+    viewModel: com.example.khadma.ui.viewmodel.WalletViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+) {
+    val state by viewModel.state
+    var searchQuery by remember { mutableStateOf("") }
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
-    LaunchedEffect(orderId) {
-        if (orderId != null) {
-            try {
-                val apiService = RetrofitClient.getClient(context)
-                // Assuming getJobOrderDetails returns the correct info for both job and service orders
-                // if they share the same structure or use the same endpoint
-                val response = apiService.getJobOrderDetails(orderId.toString())
-                if (response.isSuccess) {
-                    order = response.data
-                }
-            } catch (e: Exception) {
-                android.util.Log.e("Payment", "Error fetching order: ${e.message}")
-            } finally {
-                isFetching = false
-            }
-        } else {
-            isFetching = false
-        }
-    }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Checkout", fontWeight = FontWeight.ExtraBold, fontSize = 22.sp) },
+                title = {
+                    Column {
+                        Text("Wallet", fontWeight = FontWeight.Bold, fontSize = 24.sp)
+                        Text("Manage your balance and transactions", fontSize = 12.sp, color = Color.Gray)
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
+                actions = {
+                    IconButton(onClick = { viewModel.loadWalletData() }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface
+                    containerColor = Color.White,
+                    titleContentColor = Color.Black,
+                    navigationIconContentColor = Color.Black
                 )
             )
         },
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = Color(0xFFF8F9FA)
     ) { padding ->
-        if (isFetching) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = PurplePrimary)
+        if (state.isLoading && state.transactions.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Color(0xFF2D0C63))
             }
-        } else if (orderId != null && order == null) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Order details could not be loaded.", color = Color.Gray)
+        } else if (state.error != null && state.transactions.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Error: ${state.error}", color = Color.Red)
+                    Button(onClick = { viewModel.loadWalletData() }) {
+                        Text("Retry")
+                    }
+                }
             }
         } else {
-            val amount = order?.amount ?: 0.0
-            val freelancerName = "Service Provider" // Backend might need to provide this in details
-            val serviceName = order?.title ?: "Freelance Service"
-
-            Column(
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp)
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Order Summary Card
-                PaymentOrderSummary(freelancerName, serviceName, amount)
+                item { Spacer(modifier = Modifier.height(8.dp)) }
 
-                Spacer(modifier = Modifier.height(24.dp))
-
-                Text(
-                    text = "Select Payment Method",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(bottom = 16.dp)
-                )
-
-                Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PaymentOptionItem(
-                        title = "Credit or Debit Card",
-                        subtitle = "Visa, Mastercard, etc.",
-                        icon = Icons.Default.CreditCard,
-                        selected = selectedOption == "Visa",
-                        onClick = { selectedOption = "Visa" }
-                    )
-
-                    PaymentOptionItem(
-                        title = "Cash / Vodafone Cash",
-                        subtitle = "Instapay or Digital Wallets",
+                // Balance Cards
+                item {
+                    BalanceCard(
+                        title = "Total Balance",
+                        amount = "$${String.format("%.2f", state.balance.totalBalance)}",
                         icon = Icons.Default.AccountBalanceWallet,
-                        selected = selectedOption == "Cash",
-                        onClick = { selectedOption = "Cash" }
+                        iconColor = Color(0xFF673AB7),
+                        graphColor = Color(0xFF9575CD)
+                    )
+                }
+                item {
+                    BalanceCard(
+                        title = "Available Balance",
+                        amount = "$${String.format("%.2f", state.balance.availableBalance)}",
+                        icon = Icons.Default.CheckCircle,
+                        iconColor = Color(0xFF2E7D32),
+                        graphColor = Color(0xFF81C784)
+                    )
+                }
+                item {
+                    BalanceCard(
+                        title = "Pending Balance",
+                        amount = "$${String.format("%.2f", state.balance.pendingBalance)}",
+                        icon = Icons.Default.Schedule,
+                        iconColor = Color(0xFFEF6C00),
+                        graphColor = Color(0xFFFFB74D)
+                    )
+                }
+                item {
+                    BalanceCard(
+                        title = "Withdrawable Balance",
+                        amount = "$${String.format("%.2f", state.balance.withdrawableBalance)}",
+                        icon = Icons.Default.ArrowUpward,
+                        iconColor = Color(0xFF1976D2),
+                        graphColor = Color(0xFF64B5F6)
                     )
                 }
 
-                Spacer(modifier = Modifier.height(24.dp))
-
-                // Dynamic Payment Details Section
-                AnimatedContent(
-                    targetState = selectedOption,
-                    transitionSpec = {
-                        fadeIn() + slideInVertically { it / 2 } togetherWith fadeOut() + slideOutVertically { -it / 2 }
-                    },
-                    label = "PaymentDetails"
-                ) { option ->
-                    if (option == "Visa") {
-                        VisaPaymentDetails(
-                            cardNumber = cardNumber,
-                            onCardNumberChange = { if(it.length <= 16) cardNumber = it },
-                            expiryDate = expiryDate,
-                            onExpiryChange = { if(it.length <= 5) expiryDate = it },
-                            cvv = cvv,
-                            onCvvChange = { if(it.length <= 3) cvv = it }
-                        )
-                    } else {
-                        CashPaymentDetails(
-                            number = "01112079834",
-                            name = "Khadma Platform Admin"
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(40.dp))
-
-                Button(
-                    onClick = { 
-                        if (selectedOption == "Visa" && (cardNumber.length < 16 || cvv.length < 3)) {
-                            Toast.makeText(context, "Please enter valid card details", Toast.LENGTH_SHORT).show()
-                            return@Button
-                        }
-                        
-                        isLoading = true
-                        scope.launch {
-                            try {
-                                if (orderId != null) {
-                                    val apiService = RetrofitClient.getClient(context)
-                                    val response = if (isJobOrder) {
-                                        apiService.payJobOrder(orderId)
-                                    } else {
-                                        apiService.payJobOrder(orderId) 
-                                    }
-                                    
-                                    if (response.success) {
-                                        Toast.makeText(context, "Payment Successful!", Toast.LENGTH_LONG).show()
-                                        navController.navigate("home") { popUpTo(0) }
-                                    } else {
-                                        Toast.makeText(context, "Payment Failed: ${response.message}", Toast.LENGTH_LONG).show()
-                                    }
-                                } else {
-                                    Toast.makeText(context, "Demo Mode: Payment Successful!", Toast.LENGTH_LONG).show()
-                                    navController.navigate("home") { popUpTo(0) }
-                                }
-                            } catch (e: Exception) {
-                                Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
-                            } finally {
-                                isLoading = false
+                // Action Buttons
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { /* Withdraw logic */ },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2D0C63)),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Upload, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Withdraw", fontSize = 13.sp)
                             }
                         }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(60.dp),
-                    enabled = !isLoading,
-                    colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
-                    shape = RoundedCornerShape(16.dp),
-                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp)
-                ) {
-                    if (isLoading) {
-                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
-                    } else {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Lock, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = if (selectedOption == "Visa") "Pay $${amount}" else "Confirm Cash Payment",
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
+
+                        OutlinedButton(
+                            onClick = { /* Pay logic */ },
+                            modifier = Modifier
+                                .weight(1.1f)
+                                .height(48.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, Color(0xFF2D0C63)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF2D0C63)),
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.AutoMirrored.Filled.Send, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Pay Balance", fontSize = 13.sp)
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = { /* Top Up logic */ },
+                            modifier = Modifier
+                                .weight(1.2f)
+                                .height(48.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, Color(0xFF2D0C63)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF2D0C63)),
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.AddCircleOutline, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Top Up Wallet", fontSize = 13.sp)
+                            }
                         }
                     }
                 }
-                
-                Spacer(modifier = Modifier.height(16.dp))
-                
-                Text(
-                    text = "Payments are securely processed and held in escrow.",
-                    fontSize = 11.sp,
-                    color = Color.Gray,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                
-                Spacer(modifier = Modifier.height(32.dp))
+
+                // Transaction History Section
+                item {
+                    Text(
+                        "Transaction History",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterDropdown(Modifier.weight(1f), "All Types")
+                        FilterDropdown(Modifier.weight(1f), "All Status")
+                        FilterDropdown(Modifier.weight(1.2f), "Select Date", Icons.Default.CalendarToday)
+                    }
+                }
+
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("Search by ID or user...", fontSize = 14.sp) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            leadingIcon = { Icon(Icons.Default.Search, null, tint = Color.Gray) },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                unfocusedBorderColor = Color.LightGray.copy(alpha = 0.5f),
+                                focusedBorderColor = Color.Gray
+                            ),
+                            singleLine = true
+                        )
+
+                        Surface(
+                            modifier = Modifier.height(56.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, Color.LightGray.copy(alpha = 0.5f)),
+                            color = Color.White
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.Sort, null, tint = Color.Gray)
+                                Spacer(Modifier.width(4.dp))
+                                Text("Sort by", fontSize = 14.sp, color = Color.Gray)
+                                Icon(Icons.Default.KeyboardArrowDown, null, tint = Color.Gray)
+                            }
+                        }
+                    }
+                }
+
+                // Transaction List
+                items(state.transactions) { tx ->
+                    TransactionRow(tx)
+                    HorizontalDivider(color = Color.LightGray.copy(alpha = 0.2f), thickness = 0.5.dp)
+                }
+
+                if (state.isLoading && state.transactions.isNotEmpty()) {
+                    item {
+                        Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                        }
+                    }
+                }
+
+                item {
+                    PaginationRow(
+                        totalCount = state.totalCount,
+                        pageSize = 10,
+                        currentPage = state.currentPage,
+                        onNext = { viewModel.loadNextPage() },
+                        onPrev = { /* Handle prev */ }
+                    )
+                }
+
+                item { Spacer(modifier = Modifier.height(24.dp)) }
             }
         }
     }
 }
 
 @Composable
-fun PaymentOrderSummary(freelancer: String, service: String, amount: Double) {
+fun BalanceCard(title: String, amount: String, icon: ImageVector, iconColor: Color, graphColor: Color) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        border = BorderStroke(0.5.dp, Color.LightGray.copy(alpha = 0.3f))
     ) {
-        Column(modifier = Modifier.padding(20.dp)) {
+        Row(
+            modifier = Modifier.padding(16.dp).fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)),
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(iconColor),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.Person, null, tint = MaterialTheme.colorScheme.primary)
+                    Icon(icon, null, tint = Color.White, modifier = Modifier.size(24.dp))
                 }
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(16.dp))
                 Column {
-                    Text(service, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
-                    Text("Freelancer: $freelancer", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Spacer(modifier = Modifier.weight(1f))
-            }
-            
-            HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            
-            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Text("Total Amount", fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("$${amount}", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = MaterialTheme.colorScheme.primary)
-            }
-        }
-    }
-}
-
-@Composable
-fun VisaPaymentDetails(
-    cardNumber: String,
-    onCardNumberChange: (String) -> Unit,
-    expiryDate: String,
-    onExpiryChange: (String) -> Unit,
-    cvv: String,
-    onCvvChange: (String) -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-    ) {
-        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("Card Details", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-            
-            OutlinedTextField(
-                value = cardNumber,
-                onValueChange = onCardNumberChange,
-                label = { Text("Card Number") },
-                placeholder = { Text("0000 0000 0000 0000") },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                leadingIcon = { Icon(Icons.Default.CreditCard, null) },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                ),
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
-            )
-            
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                OutlinedTextField(
-                    value = expiryDate,
-                    onValueChange = onExpiryChange,
-                    label = { Text("Expiry (MM/YY)") },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                    ),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
-                )
-                OutlinedTextField(
-                    value = cvv,
-                    onValueChange = onCvvChange,
-                    label = { Text("CVV") },
-                    placeholder = { Text("123") },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                    ),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun CashPaymentDetails(number: String, name: String) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)),
-        border = BorderStroke(1.dp, OrangeAccent.copy(alpha = 0.3f))
-    ) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Info, null, tint = OrangeAccent)
-                Spacer(Modifier.width(8.dp))
-                Text("Instructions", fontWeight = FontWeight.Bold, color = OrangeAccent)
-            }
-            
-            Spacer(Modifier.height(16.dp))
-            
-            Text(
-                "1. Transfer the exact amount to the number below via Vodafone Cash or Instapay.",
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            
-            Spacer(Modifier.height(12.dp))
-            
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
-                    .padding(16.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(name, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        text = number,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Black,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        letterSpacing = 2.sp
-                    )
+                    Text(title, color = Color.Gray, fontSize = 14.sp)
+                    Text(amount, fontWeight = FontWeight.Black, fontSize = 20.sp, color = Color.Black)
                 }
             }
             
-            Spacer(Modifier.height(12.dp))
-            
-            Text(
-                "2. Take a screenshot of the successful transaction.",
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            
-            Text(
-                "3. After clicking 'Confirm', you can upload the receipt in the order messages.",
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(top = 4.dp)
+            // Mock mini graph
+            Icon(
+                Icons.Default.Timeline,
+                null,
+                tint = graphColor,
+                modifier = Modifier.size(32.dp).alpha(0.6f)
             )
         }
     }
 }
 
 @Composable
-fun PaymentOptionItem(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
+fun FilterDropdown(modifier: Modifier, text: String, icon: ImageVector = Icons.Default.KeyboardArrowDown) {
     Surface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(
-            width = if (selected) 2.dp else 1.dp,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-        ),
-        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.05f) else MaterialTheme.colorScheme.surface,
-        shadowElevation = if (selected) 2.dp else 0.dp
+        modifier = modifier.height(44.dp),
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, Color.LightGray.copy(alpha = 0.5f)),
+        color = Color.White
     ) {
         Row(
-            modifier = Modifier
-                .padding(16.dp)
-                .fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier.padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .background(
-                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f),
-                        RoundedCornerShape(12.dp)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp)
-                )
+            Text(text, fontSize = 12.sp, color = Color.DarkGray, maxLines = 1)
+            Icon(icon, null, tint = Color.Gray, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+@Composable
+fun TransactionRow(tx: com.example.khadma.ui.theme.api.TransactionItemData) {
+    val icon = when(tx.type) {
+        "Withdrawal" -> Icons.Default.Upload
+        "Payment" -> Icons.Default.ArrowUpward
+        "Top Up" -> Icons.Default.CheckCircleOutline
+        else -> Icons.Default.Payments
+    }
+    
+    val amountColor = if (tx.amount >= 0) Color(0xFF4CAF50) else Color.Red
+    val amountText = if (tx.amount >= 0) "+$${String.format("%.2f", tx.amount)}" else "-$${String.format("%.2f", kotlin.math.abs(tx.amount))}"
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(Color(0xFFF1F3F4)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, null, tint = Color(0xFF5F6368), modifier = Modifier.size(20.dp))
+        }
+
+        Spacer(Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(tx.id, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(tx.type, color = Color(0xFF673AB7), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        }
+
+        Spacer(Modifier.width(8.dp))
+
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.width(100.dp)) {
+            Box(modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(Color.LightGray)) {
+                Icon(Icons.Default.Person, null, tint = Color.White, modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(18.dp))
             }
-            
-            Spacer(modifier = Modifier.width(16.dp))
-            
-            Column(modifier = Modifier.weight(1f)) {
+            Spacer(Modifier.width(8.dp))
+            Text(tx.userName, fontSize = 13.sp, maxLines = 1)
+        }
+
+        Column(horizontalAlignment = Alignment.End) {
+            Text(amountText, fontWeight = FontWeight.Bold, color = amountColor, fontSize = 14.sp)
+
+            val statusBg = when (tx.status) {
+                "Success" -> Color(0xFFE8F5E9)
+                "Pending" -> Color(0xFFFFF3E0)
+                else -> Color(0xFFFFEBEE)
+            }
+            val statusText = when (tx.status) {
+                "Success" -> Color(0xFF2E7D32)
+                "Pending" -> Color(0xFFEF6C00)
+                else -> Color(0xFFC62828)
+            }
+
+            Surface(
+                color = statusBg,
+                shape = RoundedCornerShape(4.dp),
+                modifier = Modifier.padding(top = 4.dp)
+            ) {
                 Text(
-                    text = title,
-                    fontSize = 15.sp,
+                    tx.status,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = subtitle,
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = statusText
                 )
             }
 
-            RadioButton(
-                selected = selected,
-                onClick = null,
-                colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary)
+            Text(tx.createdAt, fontSize = 10.sp, color = Color.Gray, modifier = Modifier.padding(top = 4.dp))
+        }
+
+        IconButton(onClick = {}) {
+            Icon(Icons.Default.MoreVert, null, tint = Color.Gray)
+        }
+    }
+}
+
+@Composable
+fun PaginationRow(
+    totalCount: Int,
+    pageSize: Int,
+    currentPage: Int,
+    onNext: () -> Unit,
+    onPrev: () -> Unit
+) {
+    val startEntry = ((currentPage - 1) * pageSize) + 1
+    val endEntry = minOf(currentPage * pageSize, totalCount)
+    
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 16.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("Showing $startEntry to $endEntry of $totalCount entries", fontSize = 12.sp, color = Color.Gray)
+
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onPrev, enabled = currentPage > 1, modifier = Modifier.size(24.dp)) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, tint = if (currentPage > 1) Color.Black else Color.Gray, modifier = Modifier.size(18.dp))
+            }
+
+            PageButton(currentPage.toString(), true)
+            
+            IconButton(onClick = onNext, enabled = endEntry < totalCount, modifier = Modifier.size(24.dp)) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = if (endEntry < totalCount) Color.Black else Color.Gray, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+@Composable
+fun PageButton(text: String, isSelected: Boolean) {
+    Surface(
+        modifier = Modifier.size(32.dp),
+        shape = RoundedCornerShape(4.dp),
+        color = if (isSelected) Color(0xFF2D0C63) else Color.Transparent,
+        border = if (!isSelected) BorderStroke(1.dp, Color.LightGray.copy(alpha = 0.5f)) else null
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text,
+                fontSize = 12.sp,
+                color = if (isSelected) Color.White else Color.Black,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
             )
         }
     }

@@ -111,19 +111,19 @@ fun NotificationItemRow(notification: NotificationItem) {
         Spacer(modifier = Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = notification.title, 
+                text = notification.title ?: "", 
                 fontWeight = FontWeight.Bold, 
                 fontSize = 14.sp,
                 color = Color.Black
             )
             Text(
-                text = notification.message,
+                text = notification.message ?: "",
                 fontSize = 13.sp,
                 color = Color.DarkGray,
                 maxLines = 2
             )
             Text(
-                text = notification.createdAt.take(16).replace("T", " "), 
+                text = notification.createdAt?.take(16)?.replace("T", " ") ?: "",
                 color = Color.Gray, 
                 fontSize = 11.sp,
                 modifier = Modifier.padding(top = 4.dp)

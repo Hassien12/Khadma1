@@ -148,7 +148,15 @@ fun ProfileScreen(navController: NavController, userId: String? = null) {
                  }
 
                 skills.clear()
-                data.skills?.let { skills.addAll(it) }
+                data.skills?.forEach {
+                    when (it) {
+                        is String -> skills.add(it)
+                        is Map<*, *> -> {
+                            val skillName = it["name"] as? String
+                            if (skillName != null) skills.add(skillName)
+                        }
+                    }
+                }
             }
         } catch (e: Exception) {
             Toast.makeText(context, "Error: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
@@ -318,7 +326,7 @@ fun EditableProfileHeader(
                     } else if (imageUrl != null) {
                         AsyncImage(model = imageUrl, contentDescription = "Profile Image", modifier = Modifier.size(80.dp).clip(CircleShape).border(2.dp, MaterialTheme.colorScheme.primary, CircleShape), contentScale = ContentScale.Crop)
                     } else {
-                        Image(painter = painterResource(id = R.drawable.happy), contentDescription = "Profile Image", modifier = Modifier.size(80.dp).clip(CircleShape).border(1.dp, Color.LightGray, CircleShape), contentScale = ContentScale.Crop)
+                        Image(painter = painterResource(id = R.drawable.pro), contentDescription = "Profile Image", modifier = Modifier.size(80.dp).clip(CircleShape).border(1.dp, Color.LightGray, CircleShape), contentScale = ContentScale.Crop)
                     }
                     if (isEditable) {
                         Box(modifier = Modifier.align(Alignment.BottomEnd).size(24.dp).background(MaterialTheme.colorScheme.primary, CircleShape).border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape).padding(4.dp)) {

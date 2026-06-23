@@ -43,8 +43,8 @@ class ChatRepository @Inject constructor(
     suspend fun saveLocalMessage(message: ChatMessage, partnerId: String, currentUserId: String) {
         // Check if message already exists to avoid duplicates (especially from SignalR vs API refresh)
         val exists = messageDao.messageExists(
-            message.conversationId,
-            message.senderId,
+            message.conversationId ?: "",
+            message.senderId ?: "",
             message.content,
             message.timestamp
         )
@@ -102,8 +102,8 @@ class ChatRepository @Inject constructor(
 
     private fun ChatMessage.toCachedMessage(chatPartnerId: String, currentUserId: String): CachedMessage {
         return CachedMessage(
-            conversationId = this.conversationId,
-            senderId = this.senderId,
+            conversationId = this.conversationId ?: "",
+            senderId = this.senderId ?: "",
             content = this.content,
             timestamp = this.timestamp,
             isMe = this.senderId == currentUserId,

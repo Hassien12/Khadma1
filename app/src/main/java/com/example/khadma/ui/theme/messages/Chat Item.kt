@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.khadma.R
 import com.example.khadma.ui.theme.api.ConversationItem
+import com.example.khadma.ui.theme.api.RetrofitClient
 
 @Composable
 fun ChatItem(item: ConversationItem, onClick: () -> Unit) {
@@ -38,7 +39,7 @@ fun ChatItem(item: ConversationItem, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             AsyncImage(
-                model = item.userImage ?: R.drawable.chat,
+                model = RetrofitClient.formatImageUrl(item.userImage) ?: R.drawable.pro,
                 contentDescription = null,
                 modifier = Modifier
                     .size(50.dp)

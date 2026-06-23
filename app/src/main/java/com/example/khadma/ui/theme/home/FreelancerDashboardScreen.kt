@@ -68,34 +68,52 @@ fun FreelancerDashboardScreen(navController: NavController) {
                 val apiService = RetrofitClient.getClient(context)
                 
                 // 1. جلب ملخص التقارير (الإحصائيات)
-                val summaryRes = apiService.getReportSummary()
-                if (summaryRes.isSuccess && summaryRes.data != null) {
-                    reportSummary = summaryRes.data
-                    isProfileMissing = false
-                    android.util.Log.d("FreelancerDashboard", "Summary: Earnings=${reportSummary?.totalEarnings}, Rating=${reportSummary?.rating}")
-                } else if (!summaryRes.isSuccess) {
-                    // إذا كان الطلب غير ناجح، قد يكون بسبب عدم اكتمال الملف الشخصي
-                    isProfileMissing = true
+                try {
+                    val summaryRes = apiService.getReportSummary()
+                    if (summaryRes.isSuccess && summaryRes.data != null) {
+                        reportSummary = summaryRes.data
+                        isProfileMissing = false
+                        android.util.Log.d("FreelancerDashboard", "Summary: Earnings=${reportSummary?.totalEarnings}, Rating=${reportSummary?.rating}")
+                    } else {
+                        // If response is not success but not an exception, check if it's a "not found" scenario
+                        if (summaryRes.errors?.any { it.toString().contains("404") || it.toString().contains("not found", true) } == true) {
+                            isProfileMissing = true
+                        }
+                    }
+                } catch (e: retrofit2.HttpException) {
+                    if (e.code() == 404) {
+                        isProfileMissing = true
+                        android.util.Log.w("FreelancerDashboard", "Dashboard summary not found (404). Profile might be incomplete.")
+                    } else {
+                        throw e
+                    }
                 }
 
                 // 2. جلب الطلبات الفعلية من السيرفر
-                val ordersRes = apiService.getMyOrders()
-                if (ordersRes.isSuccess && ordersRes.data != null) {
-                    val allOrders = ordersRes.data
-                    android.util.Log.d("FreelancerDashboard", "Total Orders Fetched: ${allOrders.size}")
+                try {
+                    val ordersRes = apiService.getMyOrders()
+                    if (ordersRes.isSuccess && ordersRes.data != null) {
+                        val allOrders = ordersRes.data
+                        android.util.Log.d("FreelancerDashboard", "Total Orders Fetched: ${allOrders.size}")
 
-                    // تقسيم الطلبات حسب حالتها الحقيقية القادمة من السيرفر
-                    pendingJobsList = allOrders.filter { it.status?.contains("Pending", ignoreCase = true) == true }.map { it.toOrderItem() }
-                    ongoingJobsList = allOrders.filter { it.status?.contains("InProgress", ignoreCase = true) == true || it.status?.contains("Open", ignoreCase = true) == true }.map { it.toOrderItem() }
-                    completedJobsList = allOrders.filter { it.status?.contains("Completed", ignoreCase = true) == true }.map { it.toOrderItem() }
-
-                    android.util.Log.d("FreelancerDashboard", "Split: Pending=${pendingJobsList.size}, Ongoing=${ongoingJobsList.size}, Completed=${completedJobsList.size}")
+                        // تقسيم الطلبات حسب حالتها الحقيقية القادمة من السيرفر
+                        pendingJobsList = allOrders.filter { it.status == null || it.status.contains("Pending", ignoreCase = true) || it.status.isBlank() }.map { it.toOrderItem() }
+                        ongoingJobsList = allOrders.filter { it.status?.contains("InProgress", ignoreCase = true) == true || it.status?.contains("Open", ignoreCase = true) == true }.map { it.toOrderItem() }
+                        completedJobsList = allOrders.filter { it.status?.contains("Completed", ignoreCase = true) == true }.map { it.toOrderItem() }
+                    }
+                } catch (e: retrofit2.HttpException) {
+                    if (e.code() != 404) throw e
+                    // Ignore 404 for orders, just show empty list
                 }
 
             } catch (e: Exception) {
                 android.util.Log.e("FreelancerDashboard", "Error loading dashboard", e)
-                scope.launch(kotlinx.coroutines.Dispatchers.Main) {
-                    android.widget.Toast.makeText(context, "Error: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+                val errorMsg = com.example.khadma.util.network.ErrorHandler.parseError(e)
+                // Only show toast if it's not a 404 we already handled
+                if (!errorMsg.contains("404") && !isProfileMissing) {
+                    scope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                        android.widget.Toast.makeText(context, errorMsg, android.widget.Toast.LENGTH_LONG).show()
+                    }
                 }
             } finally {
                 isLoading = false
@@ -528,7 +546,7 @@ fun FreelancerBottomNavigationBar(navController: NavController) {
         val items = listOf(
             BottomNavItem("freelancer_dashboard", Icons.Filled.Home, Icons.Outlined.Home, "Home"),
             BottomNavItem("discover", Icons.Filled.Search, Icons.Outlined.Search, "Discover"),
-            BottomNavItem("earnings", Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet, "Earnings"),
+            BottomNavItem("wallet", Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet, "Wallet"),
             BottomNavItem("settings", Icons.Filled.Settings, Icons.Outlined.Settings, "Settings")
         )
 

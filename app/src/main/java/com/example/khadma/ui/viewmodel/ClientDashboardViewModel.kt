@@ -46,8 +46,9 @@ class ClientDashboardViewModel @Inject constructor(
                         isLoading = false
                     )
                 } else {
+                    val errorMsg = response.message ?: response.errors?.firstOrNull()?.toString() ?: "Failed to load jobs"
                     _uiState.value = _uiState.value.copy(
-                        error = response.errors?.firstOrNull() ?: "Failed to load jobs",
+                        error = errorMsg,
                         isLoading = false
                     )
                 }

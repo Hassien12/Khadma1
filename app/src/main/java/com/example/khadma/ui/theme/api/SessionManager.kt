@@ -20,6 +20,13 @@ class SessionManager(context: Context) {
         const val SELECTED_ROLE = "selected_role"
         const val FCM_TOKEN = "fcm_token"
         const val BASE_URL_KEY = "base_url"
+        const val DARK_MODE = "dark_mode"
+    }
+
+    fun isDarkMode(): Boolean = prefs.getBoolean(DARK_MODE, false)
+    
+    fun setDarkMode(isDark: Boolean) {
+        prefs.edit().putBoolean(DARK_MODE, isDark).apply()
     }
 
     fun saveBaseUrl(url: String) {
@@ -57,14 +64,21 @@ class SessionManager(context: Context) {
         return prefs.getString(USER_TOKEN, null)
     }
 
+    @Volatile
+    private var cachedUserId: String? = null
+
     fun saveUserId(userId: String) {
         prefs.edit().putString(USER_ID, userId).apply()
+        cachedUserId = userId
         android.util.Log.d("SessionManager", "UserId saved: $userId")
     }
 
     fun getUserId(token: String? = null): String? {
+        if (!cachedUserId.isNullOrEmpty()) return cachedUserId
+
         val storedId = prefs.getString(USER_ID, null)
-        if (!storedId.isNullOrEmpty()) {
+        if (!storedId.isNullOrEmpty() && storedId != "null" && storedId != "current_user") {
+            cachedUserId = storedId
             android.util.Log.d("SessionManager", "getUserId: returning stored ID: $storedId")
             return storedId
         }
@@ -72,41 +86,63 @@ class SessionManager(context: Context) {
         // Fallback: extract from token if available
         val extractedId = getUserIdFromToken(token ?: fetchAuthToken())
         android.util.Log.d("SessionManager", "getUserId: extracted from token: $extractedId")
-        return extractedId
+        
+        if (!extractedId.isNullOrEmpty() && extractedId != "null") {
+            saveUserId(extractedId)
+            cachedUserId = extractedId
+            return extractedId
+        }
+        
+        return null
     }
 
     private fun getUserIdFromToken(token: String?): String? {
         if (token.isNullOrEmpty()) return null
         return try {
             val parts = token.split(".")
-            if (parts.size < 2) return null
+            if (parts.size < 2) {
+                android.util.Log.e("SessionManager", "JWT Decode Error: Invalid token format (parts: ${parts.size})")
+                return null
+            }
             
             // Add padding if necessary for Base64 decoding
             var payloadStr = parts[1]
-            while (payloadStr.length % 4 != 0) { payloadStr += "=" }
+            val paddingNeeded = (4 - (payloadStr.length % 4)) % 4
+            for (i in 1..paddingNeeded) { payloadStr += "=" }
             
             val payload = String(Base64.decode(payloadStr, Base64.URL_SAFE))
             val json = JSONObject(payload)
             
-            android.util.Log.d("SessionManager", "Token Keys: ${json.keys().asSequence().joinToString(", ")}")
+            android.util.Log.d("SessionManager", "Token Payload: $payload")
 
             // Priority list of keys for User ID
             val keysToCheck = listOf(
-                "nameid", "unique_name", "sub", "id", "Id", "userId", "UserId", "uid", "UID",
+                "nameid", 
                 "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier",
-                "http://schemas.microsoft.com/ws/2008/06/identity/claims/primarysid"
+                "unique_name", 
+                "sub", 
+                "id", 
+                "Id", 
+                "userId", 
+                "UserId", 
+                "uid", 
+                "UID",
+                "http://schemas.microsoft.com/ws/2008/06/identity/claims/primarysid",
+                "email",
+                "Email"
             )
             
             for (key in keysToCheck) {
                 val value = json.optString(key)
-                if (value.isNotEmpty()) {
+                if (value.isNotEmpty() && value != "null") {
                     android.util.Log.d("SessionManager", "Found ID in token: $value ($key)")
                     return value
                 }
             }
+            android.util.Log.w("SessionManager", "No known ID key found in token payload")
             null
         } catch (e: Exception) {
-            android.util.Log.e("SessionManager", "JWT Decode Error: ${e.message}")
+            android.util.Log.e("SessionManager", "JWT Decode Error: ${e.message}", e)
             null
         }
     }

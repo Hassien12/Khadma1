@@ -1,6 +1,6 @@
 package com.example.khadma.ui.theme.home
-
 import android.widget.Toast
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -9,7 +9,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -34,36 +33,83 @@ import kotlinx.coroutines.launch
 fun ProposalsScreen(navController: NavController, jobId: String) {
     var proposals by remember { mutableStateOf<List<ProposalItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var refreshTrigger by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    LaunchedEffect(jobId) {
+    LaunchedEffect(jobId, refreshTrigger) {
         scope.launch {
             try {
+                isLoading = true
+                errorMessage = null
                 val apiService = RetrofitClient.getClient(context)
-                if (jobId != "0") {
-                    val response = apiService.getJobOffers(jobId)
-                    if (response.isSuccess) {
-                        val offers = response.data ?: emptyList()
-                        android.util.Log.d("Proposals", "Fetched ${offers.size} offers for jobId: $jobId")
-                        proposals = offers.map { 
-                            ProposalItem(
-                                id = it.id,
-                                freelancerId = it.providerId,
-                                freelancerName = it.providerName,
-                                coverLetter = it.description,
-                                bidAmount = it.offerAmount,
-                                estimatedDays = 3, 
-                                status = it.status,
-                                createdAt = it.createdAt
-                            )
+                if (jobId != "0" && jobId.isNotEmpty()) {
+                    android.util.Log.d("Proposals", "Fetching for jobId: $jobId")
+                    
+                    // Path 1: Offers
+                    try {
+                        val response = apiService.getJobOffers(jobId)
+                        if (response.isSuccess && !response.data.isNullOrEmpty()) {
+                            android.util.Log.d("Proposals", "getJobOffers succeeded")
+                            proposals = response.data.map { 
+                                ProposalItem(
+                                    id = it.offer?.id?.toString() ?: it.id ?: "",
+                                    freelancerId = it.provider?.providerId ?: it.providerId ?: "",
+                                    freelancerName = it.provider?.providerName ?: it.providerName ?: "Freelancer",
+                                    coverLetter = it.offer?.description ?: it.description ?: "",
+                                    bidAmount = it.offer?.amount ?: it.offerAmount ?: 0.0,
+                                    estimatedDays = 3, 
+                                    status = it.status ?: "Pending",
+                                    createdAt = it.createdAt ?: ""
+                                )
+                            }
+                            isLoading = false
+                            return@launch
+                        }
+                    } catch (e: Exception) {
+                        android.util.Log.e("Proposals", "Path 1 (Offers) failed: ${e.message}", e)
+                        if (e is retrofit2.HttpException && e.code() == 500) {
+                            errorMessage = "Server error (500) when fetching offers."
                         }
                     }
+
+                    // Path 2: Proposals
+                    try {
+                        val response = apiService.getJobProposals(jobId)
+                        if (response.isSuccess && !response.data.isNullOrEmpty()) {
+                            android.util.Log.d("Proposals", "getJobProposals succeeded")
+                            proposals = response.data
+                            isLoading = false
+                            return@launch
+                        }
+                    } catch (e: Exception) {
+                        android.util.Log.e("Proposals", "Path 2 (proposals) failed: ${e.message}", e)
+                        if (errorMessage == null && e is retrofit2.HttpException && e.code() == 500) {
+                            errorMessage = "Server error (500) when fetching proposals."
+                        }
+                    }
+
+                    // Path 3: Job Details (Check if Job exists at all)
+                    try {
+                        val jobDetails = apiService.getJobDetails(jobId)
+                        android.util.Log.d("Proposals", "Fetched job details for jobId: $jobId. Status: ${jobDetails.status}")
+                    } catch (e: Exception) {
+                        android.util.Log.e("Proposals", "Path 3 (Job Details) failed: ${e.message}", e)
+                        if (errorMessage == null) {
+                            errorMessage = "Job not found or inaccessible."
+                        }
+                    }
+
+                    if (proposals.isEmpty() && errorMessage == null) {
+                        errorMessage = "No proposals found for this job."
+                    }
                 } else {
-                    android.util.Log.w("Proposals", "Invalid jobId: 0")
+                    errorMessage = "Invalid Job ID."
                 }
             } catch (e: Exception) {
-                android.util.Log.e("Proposals", "Error fetching offers: ${e.message}", e)
+                android.util.Log.e("Proposals", "Global error: ${e.message}", e)
+                errorMessage = "Unexpected error: ${e.message}"
             } finally {
                 isLoading = false
             }
@@ -93,9 +139,17 @@ fun ProposalsScreen(navController: NavController, jobId: String) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
-            } else if (proposals.isEmpty()) {
+            } else if (errorMessage != null) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("No proposals found for this job.", color = Color.Gray)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Default.Warning, null, modifier = Modifier.size(48.dp), tint = Color.Red)
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(errorMessage!!, color = Color.Gray, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        Spacer(modifier = Modifier.height(24.dp))
+                        Button(onClick = { refreshTrigger++ }) {
+                            Text("Retry")
+                        }
+                    }
                 }
             } else {
                 Text(
@@ -151,13 +205,13 @@ fun ProposalCardItemOriginal(
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentScale = ContentScale.Crop,
-                    error = painterResource(id = R.drawable.happy),
-                    placeholder = painterResource(id = R.drawable.happy)
+                    error = painterResource(id = R.drawable.pro),
+                    placeholder = painterResource(id = R.drawable.pro)
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = proposal.freelancerName,
+                    text = proposal.freelancerName ?: "",
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
                     color = MaterialTheme.colorScheme.onSurface
@@ -179,7 +233,7 @@ fun ProposalCardItemOriginal(
         Spacer(modifier = Modifier.height(12.dp))
 
         Text(
-            text = proposal.coverLetter,
+            text = proposal.coverLetter ?: "",
             fontSize = 14.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 3
@@ -189,7 +243,10 @@ fun ProposalCardItemOriginal(
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(
-                onClick = { navController.navigate("profile/${proposal.freelancerId}") },
+                onClick = { 
+                    val targetId = if (proposal.freelancerId.isNullOrEmpty()) "unknown" else proposal.freelancerId
+                    navController.navigate("profile/$targetId") 
+                },
                 modifier = Modifier.weight(1f),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant,

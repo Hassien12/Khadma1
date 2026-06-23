@@ -35,6 +35,7 @@ import com.example.khadma.ui.theme.api.RetrofitClient
 import com.example.khadma.ui.theme.api.SessionManager
 import java.util.*
 import kotlinx.coroutines.launch
+import okhttp3.RequestBody.Companion.toRequestBody
 import com.example.khadma.ui.theme.theme.PurplePrimary
 import com.example.khadma.ui.theme.theme.OrangeAccent
 
@@ -103,21 +104,22 @@ fun PostJobScreen(navController: NavController) {
         try {
             val apiService = RetrofitClient.getClient(context)
             
-            // 1. محاولة أولى من مسار api/Jobs
-            val response = apiService.getJobs()
-            val servicesFromApi = response.services
-            if (!servicesFromApi.isNullOrEmpty()) {
-                categoriesList = servicesFromApi
-                android.util.Log.d("PostJobDebug", "Loaded from Jobs: ${categoriesList.size}")
+            // 1. محاولة أولى من api/Home (لجلب البيانات الحقيقية من قاعدة البيانات)
+            val homeResponse = apiService.getHomeData()
+            val fromHome = if (homeResponse.isSuccess) homeResponse.data?.servicesCategories else null
+            
+            if (!fromHome.isNullOrEmpty()) {
+                categoriesList = fromHome.mapIndexed { i, name ->
+                    com.example.khadma.ui.theme.api.ServiceItemResponse(i + 1, name)
+                }
+                android.util.Log.d("PostJobDebug", "Loaded REAL categories from Home: ${categoriesList.size}")
             } else {
-                // 2. محاولة ثانية من api/Home (لجلب الأسماء فقط)
-                val homeResponse = apiService.getHomeData()
-                val fromHome = if (homeResponse.isSuccess) homeResponse.data?.servicesCategories else null
-                if (!fromHome.isNullOrEmpty()) {
-                    categoriesList = fromHome.mapIndexed { i, name ->
-                        com.example.khadma.ui.theme.api.ServiceItemResponse(i + 1, name)
-                    }
-                    android.util.Log.d("PostJobDebug", "Loaded from Home: ${categoriesList.size}")
+                // 2. محاولة ثانية من مسار api/Jobs (احتياطي)
+                val response = apiService.getJobs()
+                val servicesFromApi = response.services
+                if (!servicesFromApi.isNullOrEmpty()) {
+                    categoriesList = servicesFromApi
+                    android.util.Log.d("PostJobDebug", "Loaded fallback categories from Jobs: ${categoriesList.size}")
                 }
             }
             
@@ -145,7 +147,7 @@ fun PostJobScreen(navController: NavController) {
     
     Scaffold(
         topBar = {
-            Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
+            Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -153,7 +155,7 @@ fun PostJobScreen(navController: NavController) {
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Image(
-                            painter = painterResource(id = R.drawable.chat),
+                            painter = painterResource(id = R.drawable.pro),
                             contentDescription = null,
                             modifier = Modifier.size(40.dp).clip(CircleShape),
                             contentScale = ContentScale.Crop
@@ -180,7 +182,13 @@ fun PostJobScreen(navController: NavController) {
         }
     ) { padding ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(16.dp)
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .background(MaterialTheme.colorScheme.background)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.Center
         ) {
             Text("Post a New Job", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = PurplePrimary)
             Spacer(modifier = Modifier.height(20.dp))
@@ -215,9 +223,9 @@ fun PostJobScreen(navController: NavController) {
                         ) {
                             categoriesList.forEach { category ->
                                 DropdownMenuItem(
-                                    text = { Text(category.name, color = MaterialTheme.colorScheme.onSurface) },
+                                    text = { Text(category.name ?: "", color = MaterialTheme.colorScheme.onSurface) },
                                     onClick = {
-                                        selectedCategory = category.name
+                                        selectedCategory = category.name ?: ""
                                         isCategoryMenuExpanded = false
                                     }
                                 )
@@ -264,8 +272,34 @@ fun PostJobScreen(navController: NavController) {
                     Spacer(modifier = Modifier.height(20.dp))
 
                     LabelWithAsterisk("Deadline (DD / MM / YYYY)")
+                    var showDatePicker by remember { mutableStateOf(false) }
+                    
+                    if (showDatePicker) {
+                        val datePickerState = rememberDatePickerState()
+                        DatePickerDialog(
+                            onDismissRequest = { showDatePicker = false },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    datePickerState.selectedDateMillis?.let { millis ->
+                                        val cal = Calendar.getInstance()
+                                        cal.timeInMillis = millis
+                                        day = cal.get(Calendar.DAY_OF_MONTH).toString().padStart(2, '0')
+                                        month = (cal.get(Calendar.MONTH) + 1).toString().padStart(2, '0')
+                                        year = cal.get(Calendar.YEAR).toString()
+                                    }
+                                    showDatePicker = false
+                                }) { Text("OK") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
+                            }
+                        ) {
+                            DatePicker(state = datePickerState)
+                        }
+                    }
+
                     Row(
-                        modifier = Modifier.padding(vertical = 8.dp),
+                        modifier = Modifier.padding(vertical = 8.dp).clickable { showDatePicker = true },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -301,7 +335,9 @@ fun PostJobScreen(navController: NavController) {
                             colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant, focusedBorderColor = PurplePrimary),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                         )
-                        Icon(Icons.Default.CalendarMonth, null, tint = PurplePrimary)
+                        IconButton(onClick = { showDatePicker = true }) {
+                            Icon(Icons.Default.CalendarMonth, null, tint = PurplePrimary)
+                        }
                     }
                 }
             }
@@ -312,57 +348,82 @@ fun PostJobScreen(navController: NavController) {
                 onClick = {
                     val minB = budgetFrom.toDoubleOrNull() ?: 0.0
                     val maxB = budgetTo.toDoubleOrNull() ?: 0.0
-                    // التحقق من التاريخ قبل الإرسال
-                    val calendar = Calendar.getInstance()
-                    val currentYear = calendar.get(Calendar.YEAR)
-                    val currentMonth = calendar.get(Calendar.MONTH) + 1
-                    val currentDay = calendar.get(Calendar.DAY_OF_MONTH)
                     
+                    // التحقق من التاريخ
+                    val calendar = Calendar.getInstance()
+                    calendar.set(Calendar.HOUR_OF_DAY, 0)
+                    calendar.set(Calendar.MINUTE, 0)
+                    calendar.set(Calendar.SECOND, 0)
+                    calendar.set(Calendar.MILLISECOND, 0)
+                    val today = calendar.timeInMillis
+                    
+                    val selectedCalendar = Calendar.getInstance()
                     val selectedD = day.toIntOrNull() ?: 0
                     val selectedM = month.toIntOrNull() ?: 0
                     val selectedY = year.toIntOrNull() ?: 0
                     
-                    val isDateInFuture = when {
-                        selectedY > currentYear -> true
-                        selectedY == currentYear && selectedM > currentMonth -> true
-                        selectedY == currentYear && selectedM == currentMonth && selectedD > currentDay -> true
-                        else -> false
+                    if (selectedD == 0 || selectedM == 0 || selectedY == 0) {
+                        Toast.makeText(context, "Please enter a valid date", Toast.LENGTH_SHORT).show()
+                        return@Button
                     }
+                    
+                    selectedCalendar.set(selectedY, selectedM - 1, selectedD, 0, 0, 0)
+                    selectedCalendar.set(Calendar.MILLISECOND, 0)
+                    
+                    val isDateValid = selectedCalendar.timeInMillis >= today
 
                     if (jobTitle.isNotEmpty() && jobDescription.length >= 20 && selectedCategory != "Select a category" && maxB >= minB) {
-                        if (!isDateInFuture) {
-                            Toast.makeText(context, "Deadline must be in the future!", Toast.LENGTH_SHORT).show()
+                        if (!isDateValid) {
+                            val currentDateStr = "${calendar.get(Calendar.DAY_OF_MONTH)}/${calendar.get(Calendar.MONTH) + 1}/${calendar.get(Calendar.YEAR)}"
+                            Toast.makeText(context, "Deadline must be today or in the future! (Today: $currentDateStr)", Toast.LENGTH_LONG).show()
                             return@Button
                         }
 
                         isLoading = true
                         scope.launch {
                             try {
-                                val catObj = categoriesList.find { it.name == selectedCategory }
-                                val request = CreateJobRequest(
-                                    userId = userId,
-                                    customerId = userId,
-                                    categoryId = catObj?.id ?: 1,
-                                    title = jobTitle.trim(),
-                                    categoryName = selectedCategory,
-                                    description = jobDescription.trim(),
-                                    skills = skillsList.toList(),
-                                    budgetMin = minB,
-                                    budgetMax = maxB,
-                                    timeCommitment = 1, // FullTime
-                                    experienceLevel = if(selectedExperience == "Expert") 2 else if(selectedExperience == "Intermediate") 1 else 0,
-                                    status = "Open", 
-                                    projectLength = "Medium",
-                                    media = emptyList(),
-                                    deadline = "$year-${month.padStart(2, '0')}-${day.padStart(2, '0')}T00:00:00"
-                                )
+                                val apiService = RetrofitClient.getClient(context)
                                 
-                                android.util.Log.d("PostJobDebug", "Sending Request: $request")
-                                val response = RetrofitClient.getClient(context).createJob(request)
+                                // Ensure userId is valid, if empty try to get it again
+                                val finalUserId = userId.ifEmpty { sessionManager.getUserId() ?: "" }
+                                
+                                if (finalUserId.isEmpty()) {
+                                    Toast.makeText(context, "Session expired. Please login again.", Toast.LENGTH_LONG).show()
+                                    isLoading = false
+                                    return@launch
+                                }
+
+                                fun createPart(value: Any): okhttp3.RequestBody {
+                                    return value.toString().toRequestBody(null)
+                                }
+
+                                val skillsParts = skillsList.map {
+                                    okhttp3.MultipartBody.Part.createFormData("Skills", it)
+                                }
+
+                                val response = apiService.createJob(
+                                    userId = createPart(finalUserId),
+                                    title = createPart(jobTitle.trim()),
+                                    categoryName = createPart(selectedCategory),
+                                    description = createPart(jobDescription.trim()),
+                                    skills = skillsParts,
+                                    budgetMin = createPart(minB),
+                                    budgetMax = createPart(maxB),
+                                    timeCommitment = createPart(1), // FullTime
+                                    experienceLevel = createPart(if(selectedExperience == "Expert") 2 else if(selectedExperience == "Intermediate") 1 else 0),
+                                    media = null,
+                                    deadline = createPart("$year-${month.padStart(2, '0')}-${day.padStart(2, '0')}T00:00:00")
+                                )
+
+                                android.util.Log.d("PostJobDebug", "Server Response: success=${response.success}, message=${response.message}")
                                 android.util.Log.d("PostJobDebug", "Server Response: success=${response.success}, message=${response.message}")
                                 
                                 if (response.success) {
-                                    Toast.makeText(context, "Posted Successfully!", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Posted Successfully! Updating feed...", Toast.LENGTH_LONG).show()
+                                    kotlinx.coroutines.delay(2000)
+                                    
+                                    // Trigger refresh on Discover screen by navigating back
+                                    navController.previousBackStackEntry?.savedStateHandle?.set("refresh", true)
                                     navController.popBackStack()
                                 } else {
                                     Toast.makeText(context, "Error from Server: ${response.message}", Toast.LENGTH_SHORT).show()

@@ -131,7 +131,7 @@ fun TopRatedFreelancersScreen(navController: NavController) {
 @Composable
 fun FreelancerItemRow(freelancer: FreelancerListItem, navController: NavController) {
     Card(
-        modifier = Modifier.fillMaxWidth().clickable { navController.navigate("profile/${freelancer.id}") },
+        modifier = Modifier.fillMaxWidth().clickable { freelancer.id?.let { navController.navigate("profile/$it") } },
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
@@ -148,16 +148,16 @@ fun FreelancerItemRow(freelancer: FreelancerListItem, navController: NavControll
                     border = BorderStroke(1.dp, PurplePrimary.copy(alpha = 0.2f))
                 ) {
                     AsyncImage(
-                        model = freelancer.profileImageUrl ?: R.drawable.happy,
+                        model = freelancer.profileImageUrl ?: R.drawable.pro,
                         contentDescription = freelancer.fullName,
                         modifier = Modifier.fillMaxSize().clip(CircleShape),
                         contentScale = ContentScale.Crop,
-                        error = painterResource(R.drawable.happy)
+                        error = painterResource(R.drawable.pro)
                     )
                 }
                 Spacer(modifier = Modifier.width(16.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(text = freelancer.fullName, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = Color.Black)
+                    Text(text = freelancer.fullName ?: "", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = Color.Black)
                     Text(text = freelancer.jobTitle ?: "Freelancer", color = PurplePrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                         Icon(Icons.Filled.Star, contentDescription = null, tint = Color(0xFFFFC107), modifier = Modifier.size(16.dp))
@@ -193,7 +193,7 @@ fun FreelancerItemRow(freelancer: FreelancerListItem, navController: NavControll
                     color = PurplePrimary, 
                     fontWeight = FontWeight.ExtraBold, 
                     fontSize = 14.sp,
-                    modifier = Modifier.clickable { navController.navigate("profile/${freelancer.id}") }
+                    modifier = Modifier.clickable { freelancer.id?.let { navController.navigate("profile/$it") } }
                 )
             }
         }

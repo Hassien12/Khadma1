@@ -2,6 +2,7 @@ package com.example.khadma.ui.theme.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,6 +29,13 @@ import com.example.khadma.ui.theme.api.JobItem
 import com.example.khadma.ui.theme.theme.OrangeAccent
 import com.example.khadma.ui.theme.theme.PurplePrimary
 import com.example.khadma.ui.theme.home.BottomNavigationBar
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Event
 
 @Composable
 fun DiscoverScreen(navController: NavController) {
@@ -37,7 +45,11 @@ fun DiscoverScreen(navController: NavController) {
 
     LaunchedEffect(Unit) {
         val sharedPreferences = context.getSharedPreferences("khadma_prefs", Context.MODE_PRIVATE)
-        userName = sharedPreferences.getString("user_name", "User") ?: "User"
+        val firstName = sharedPreferences.getString("first_name", "") ?: ""
+        val lastName = sharedPreferences.getString("last_name", "") ?: ""
+        val storedName = sharedPreferences.getString("user_name", "User") ?: "User"
+        
+        userName = if (firstName.isNotEmpty()) "$firstName $lastName".trim() else storedName
         userEmail = sharedPreferences.getString("user_email", "") ?: ""
     }
 
@@ -75,7 +87,7 @@ fun DiscoverContent(navController: NavController) {
     var isLoading by remember { mutableStateOf(value = false) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(searchQuery, selectedTabIndex) {
+    LaunchedEffect(searchQuery, selectedTabIndex, navController.currentBackStackEntry) {
         isLoading = true
         scope.launch {
             try {
@@ -171,7 +183,6 @@ fun DiscoverContent(navController: NavController) {
                 }
             }
             
-            // عرض النتائج المفلترة
             if (isLoading) {
                 item {
                     Box(modifier = Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) {
@@ -220,41 +231,134 @@ fun JobPostCard(
     tags: List<String>,
     onClick: () -> Unit = {}
 ) {
-    var isBookmarked by remember { mutableStateOf(value = false) }
+    var isBookmarked by remember { mutableStateOf(false) }
+    val formattedDate = remember(postTime) {
+        try {
+            // Simple check if it's an ISO date string
+            if (postTime.contains("T")) {
+                val datePart = postTime.split("T")[0]
+                val parts = datePart.split("-")
+                if (parts.size == 3) {
+                    val months = listOf("", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+                    "${months[parts[1].toInt()]} ${parts[2]}, ${parts[0]}"
+                } else datePart
+            } else postTime
+        } catch (e: Exception) { postTime }
+    }
 
     Card(
-        modifier = Modifier.fillMaxWidth().clickable { onClick() },
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() },
         shape = RoundedCornerShape(20.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(text = title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+            // Client Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Image(
+                    painter = painterResource(id = com.example.khadma.R.drawable.pro),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentScale = ContentScale.Crop
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Client Name", // Placeholder as API doesn't provide client name yet
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = tags.firstOrNull() ?: "General",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = { isBookmarked = !isBookmarked }) {
+                    Icon(
+                        imageVector = if (isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                        contentDescription = "Bookmark",
+                        tint = if (isBookmarked) PurplePrimary else MaterialTheme.colorScheme.outlineVariant
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                text = title,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 18.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                lineHeight = 24.sp
+            )
+            
+            Spacer(modifier = Modifier.height(4.dp))
+            
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = if (isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                    contentDescription = "Bookmark",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.clickable { isBookmarked = !isBookmarked }
+                    imageVector = Icons.Default.History,
+                    contentDescription = null,
+                    modifier = Modifier.size(12.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "Posted $formattedDate",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Text(text = "Posted $postTime", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(text = "Budget: $budget", fontWeight = FontWeight.Bold, color = PurplePrimary)
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(text = description, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
             Spacer(modifier = Modifier.height(12.dp))
+
+            Surface(
+                color = PurplePrimary.copy(alpha = 0.05f),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text(
+                    text = "Budget: $budget",
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    color = PurplePrimary
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                text = description,
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                lineHeight = 20.sp,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                tags.take(3).forEach {
+                tags.forEach {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = PurplePrimary.copy(alpha = 0.1f)
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                     ) {
                         Text(
-                            text = it, 
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            text = it,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             fontSize = 10.sp,
-                            color = PurplePrimary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.Medium
                         )
                     }

@@ -83,7 +83,7 @@ class ChatViewModel @Inject constructor(
                 // 2. Network call to persist on server
                 val response = repository.sendMessage(id, content)
                 if (!response.isSuccess) {
-                    val errorMsg = response.errors?.firstOrNull() ?: "Server rejected message"
+                    val errorMsg = response.message ?: response.errors?.firstOrNull()?.toString() ?: "Server rejected message"
                     android.util.Log.e("ChatDebug", "Send failed: $errorMsg")
                     // Optional: Mark message as failed in DB if we had a status field
                 }

@@ -1,5 +1,6 @@
 package com.example.khadma.ui.theme.home
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -124,7 +125,9 @@ fun MessageDetailScreen(
                         )
                     }
                     
-                    Box(modifier = Modifier.size(40.dp)) {
+                    Box(modifier = Modifier.size(40.dp).clickable { 
+                        if (userId != null) navController.navigate("profile/$userId")
+                    }) {
                         AsyncImage(
                             model = RetrofitClient.formatImageUrl(null), // Needs to be passed or fetched
                             contentDescription = "User Image",
@@ -132,8 +135,8 @@ fun MessageDetailScreen(
                                 .size(40.dp)
                                 .clip(CircleShape),
                             contentScale = ContentScale.Crop,
-                            error = painterResource(id = R.drawable.chat),
-                            placeholder = painterResource(id = R.drawable.chat)
+                            error = painterResource(id = R.drawable.pro),
+                            placeholder = painterResource(id = R.drawable.pro)
                         )
                         Box(
                             modifier = Modifier
@@ -146,7 +149,9 @@ fun MessageDetailScreen(
                     
                     Spacer(modifier = Modifier.width(12.dp))
                     
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f).clickable { 
+                        if (userId != null) navController.navigate("profile/$userId")
+                    }) {
                         Text(
                             text = userName ?: "Chat", 
                             fontWeight = FontWeight.Bold, 
@@ -161,8 +166,47 @@ fun MessageDetailScreen(
                         )
                     }
                     
-                    IconButton(onClick = { }) { Icon(Icons.Default.Call, contentDescription = "Call", tint = MaterialTheme.colorScheme.primary) }
-                    IconButton(onClick = { }) { Icon(Icons.Default.MoreVert, contentDescription = "More", tint = MaterialTheme.colorScheme.onSurface) }
+                    IconButton(onClick = { 
+                        // Navigate to payment screen - using a placeholder for orderId/isJobOrder
+                        // In a real scenario, these should be passed from the conversation or fetched
+                        navController.navigate("payment?orderId=1&isJobOrder=true") 
+                    }) { 
+                        Icon(Icons.Default.Payment, contentDescription = "Pay", tint = MaterialTheme.colorScheme.primary) 
+                    }
+                    IconButton(onClick = { 
+                        Toast.makeText(context, "Calling ${userName ?: "user"}...", Toast.LENGTH_SHORT).show()
+                    }) { Icon(Icons.Default.Call, contentDescription = "Call", tint = MaterialTheme.colorScheme.primary) }
+                    
+                    var showDetailMenu by remember { mutableStateOf(false) }
+                    IconButton(onClick = { showDetailMenu = true }) { 
+                        Icon(Icons.Default.MoreVert, contentDescription = "More", tint = MaterialTheme.colorScheme.onSurface) 
+                    }
+                    DropdownMenu(
+                        expanded = showDetailMenu,
+                        onDismissRequest = { showDetailMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("View Profile") },
+                            onClick = { 
+                                showDetailMenu = false
+                                if (userId != null) navController.navigate("profile/$userId")
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Clear Chat") },
+                            onClick = { 
+                                showDetailMenu = false
+                                Toast.makeText(context, "Chat cleared locally", Toast.LENGTH_SHORT).show()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Block User") },
+                            onClick = { 
+                                showDetailMenu = false
+                                Toast.makeText(context, "${userName ?: "User"} blocked", Toast.LENGTH_SHORT).show()
+                            }
+                        )
+                    }
                 }
             }
         },
@@ -263,7 +307,7 @@ fun MessageInput(onSendMessage: (String) -> Unit) {
 
     LaunchedEffect(Unit) {
         // ننتظر وقتاً كافياً حتى تستقر الواجهة ويختفي أي أنيميشن انتقال
-        delay(800)
+        delay(300)
         focusRequester.requestFocus()
         keyboardController?.show()
     }

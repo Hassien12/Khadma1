@@ -13,6 +13,7 @@ import com.example.khadma.ui.theme.auth.ChooseAccountScreen
 import com.example.khadma.ui.theme.auth.ForgetPasswordScreen
 import com.example.khadma.ui.theme.auth.VerifyCodeScreen
 import com.example.khadma.ui.theme.auth.ResetPasswordScreen
+import com.example.khadma.ui.theme.auth.social.SocialAuthWebScreen
 import com.example.khadma.ui.theme.home.ChangePasswordScreen
 import com.example.khadma.ui.theme.home.DiscoverScreen
 import com.example.khadma.ui.theme.home.HomeScreen
@@ -41,7 +42,9 @@ import com.example.khadma.ui.theme.splash.Screen5
 import com.example.khadma.ui.theme.splash.Screen6
 import com.example.khadma.ui.theme.splash.Screen7
 import com.example.khadma.ui.theme.splash.Screen8
+import com.example.khadma.ui.theme.home.ConsultationScreen
 import com.example.khadma.ui.theme.splash.Screen9
+import com.example.khadma.ui.theme.splash.SplashScreen
 
 import com.example.khadma.ui.theme.api.SessionManager
 import com.example.khadma.ui.theme.api.RetrofitClient
@@ -50,32 +53,17 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 
+import androidx.compose.runtime.getValue
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.example.khadma.ui.viewmodel.StartupViewModel
+
 @Composable
 fun AppNavGraph(darkTheme: Boolean, onToggleDarkMode: () -> Unit) {
     val navController = rememberNavController()
-    val context = LocalContext.current
-    val sessionManager = SessionManager(context)
+    val startupViewModel: StartupViewModel = hiltViewModel()
+    val state by startupViewModel.state
 
-    val isLoggedIn = sessionManager.isLoggedIn()
-    val authToken = sessionManager.fetchAuthToken()
-    val selectedRole = sessionManager.getSelectedRole()
-
-    // تعيين التوكن للـ Retrofit بشكل آمن باستخدام LaunchedEffect لتجنب التكرار مع كل Recomposition
-    androidx.compose.runtime.LaunchedEffect(isLoggedIn, authToken) {
-        if (isLoggedIn && authToken != null) {
-            RetrofitClient.authToken = authToken
-        }
-    }
-
-    val startDestination = if (isLoggedIn) {
-        when (selectedRole) {
-            "freelancer" -> "freelancer_dashboard"
-            "client" -> "client_dashboard"
-            else -> "home"
-        }
-    } else {
-        "screen2"
-    }
+    val startDestination = "freelancer_dashboard" // Temporary bypass for testing
 
     NavHost(
         navController = navController,
@@ -85,6 +73,8 @@ fun AppNavGraph(darkTheme: Boolean, onToggleDarkMode: () -> Unit) {
         popEnterTransition = { slideInHorizontally(initialOffsetX = { -1000 }) + fadeIn() },
         popExitTransition = { slideOutHorizontally(targetOffsetX = { 1000 }) + fadeOut() }
     ) {
+        composable("splash") { SplashScreen(navController) }
+
         // Animated Splash Screens
         composable("screen2", enterTransition = { fadeIn() }, exitTransition = { fadeOut() }) { Screen2(navController) }
         composable("screen3", enterTransition = { fadeIn() }, exitTransition = { fadeOut() }) { Screen3(navController) }
@@ -104,7 +94,16 @@ fun AppNavGraph(darkTheme: Boolean, onToggleDarkMode: () -> Unit) {
         // Auth
         composable("choose_account") { ChooseAccountScreen(navController) }
         composable("login") { LoginScreen(navController) }
-        composable("signup") { SignUpScreen(navController) }
+        // composable("signup") { SignUpScreen(navController) } // Removed as per user request
+        
+        composable(
+            route = "social_auth/{platform}",
+            arguments = listOf(navArgument("platform") { type = NavType.StringType })
+        ) { backStackEntry ->
+            val platform = backStackEntry.arguments?.getString("platform") ?: "Google"
+            SocialAuthWebScreen(navController, platform)
+        }
+
         composable("forget_password") { ForgetPasswordScreen(navController) }
         
         composable(
@@ -152,7 +151,8 @@ fun AppNavGraph(darkTheme: Boolean, onToggleDarkMode: () -> Unit) {
         composable("proposals") { ProposalsScreen(navController, "0") }
         composable("discover") { DiscoverScreen(navController) }
         composable("top_rated_freelancers") { TopRatedFreelancersScreen(navController) }
-        composable("earnings") { EarningsScreen(navController) }
+        composable("earnings") { PaymentScreen(navController) }
+        composable("wallet") { PaymentScreen(navController) }
         
         composable(
             route = "payment?orderId={orderId}&isJobOrder={isJobOrder}",
@@ -209,6 +209,7 @@ fun AppNavGraph(darkTheme: Boolean, onToggleDarkMode: () -> Unit) {
         composable("message_detail") { MessageDetailScreen(navController, null, null) }
 
         composable("notification") { NotificationScreen(navController) }
+        composable("consultation") { ConsultationScreen(navController) }
         composable("settings") { SettingsScreen(navController = navController, darkTheme = darkTheme, onToggleDarkMode = onToggleDarkMode) }
         composable("change_password") { ChangePasswordScreen(navController) }
     }

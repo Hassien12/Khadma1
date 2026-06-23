@@ -32,8 +32,12 @@ class ConversationsViewModel @Inject constructor(
             }
         }
         
-        // 2. Refresh from network
-        refresh()
+        // 2. Refresh from network - safely
+        try {
+            refresh()
+        } catch (e: Exception) {
+            _uiState.update { it.copy(error = ErrorHandler.parseError(e)) }
+        }
     }
 
     fun refresh() {

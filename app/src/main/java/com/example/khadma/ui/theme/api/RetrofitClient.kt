@@ -19,17 +19,16 @@ import javax.net.ssl.X509TrustManager
 
 object RetrofitClient {
     private const val EMULATOR_URL = "https://10.0.2.2:7210/"
-    private const val PHYSICAL_DEVICE_URL = "https://192.168.1.16:7210/"
+    private const val PHYSICAL_DEVICE_URL = "https://192.168.1.6:7210/"
 
     @Volatile
-    private var CURRENT_BASE_URL = if (isEmulator()) EMULATOR_URL else PHYSICAL_DEVICE_URL
+    private var CURRENT_BASE_URL = EMULATOR_URL
     
     private fun isEmulator(): Boolean {
         return (Build.BRAND.startsWith("generic") && Build.DEVICE.startsWith("generic"))
-                || Build.FINGERPRINT.startsWith("generic")
-                || Build.FINGERPRINT.startsWith("unknown")
-                || Build.HARDWARE.contains("goldfish")
-                || Build.HARDWARE.contains("ranchu")
+                || Build.FINGERPRINT.contains("generic")
+                || Build.FINGERPRINT.contains("vbox")
+                || Build.FINGERPRINT.contains("emulator")
                 || Build.MODEL.contains("google_sdk")
                 || Build.MODEL.contains("Emulator")
                 || Build.MODEL.contains("Android SDK built for x86")
@@ -45,6 +44,12 @@ object RetrofitClient {
 
     val BASE_URL: String
         get() = CURRENT_BASE_URL
+
+    init {
+        val emulator = isEmulator()
+        android.util.Log.d("RetrofitClient", "Device check: isEmulator=$emulator, Fingerprint=${Build.FINGERPRINT}, Model=${Build.MODEL}")
+        CURRENT_BASE_URL = if (emulator) EMULATOR_URL else PHYSICAL_DEVICE_URL
+    }
 
     @Synchronized
     fun updateBaseUrl(newUrl: String) {
@@ -159,26 +164,10 @@ object RetrofitClient {
                 .sslSocketFactory(sslSocketFactory, trustManager)
                 .hostnameVerifier { _, _ -> true }
                 .addInterceptor(logging)
-                .connectTimeout(15, TimeUnit.SECONDS)
-                .readTimeout(15, TimeUnit.SECONDS)
-                .writeTimeout(15, TimeUnit.SECONDS)
-                .addInterceptor { chain ->
-                    val request = chain.request()
-                    val requestBuilder = request.newBuilder()
-                        .addHeader("Accept", "application/json")
-                        .addHeader("Content-Type", "application/json")
-                    
-                    val isAuthPath = request.url.encodedPath.contains("Auth", ignoreCase = true)
-                    
-                    if (!isAuthPath) {
-                        val token = authToken ?: appContext?.let { SessionManager(it).fetchAuthToken() }
-                        if (!token.isNullOrEmpty()) {
-                            requestBuilder.header("Authorization", "Bearer $token")
-                        }
-                    }
-
-                    chain.proceed(requestBuilder.build())
-                }
+                .addInterceptor(AuthInterceptor(appContext ?: return OkHttpClient.Builder().build()))
+                .connectTimeout(30, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .writeTimeout(30, TimeUnit.SECONDS)
 
             appContext?.let {
                 builder.authenticator(TokenAuthenticator(it))
@@ -196,9 +185,16 @@ object RetrofitClient {
             appContext = context.applicationContext
         }
         
-        val savedUrl = SessionManager(context).getBaseUrl()
-        if (savedUrl != null) {
-            updateBaseUrl(savedUrl)
+        // Use preference-stored URL if available, otherwise fallback to emulator default
+        val sessionManager = SessionManager(context)
+        val savedUrl = sessionManager.getBaseUrl() ?: BASE_URL
+        
+        android.util.Log.d("RetrofitClient", "Using API URL: $savedUrl")
+        updateBaseUrl(savedUrl)
+        
+        // Sync token to memory if it's there but memory is empty
+        if (authToken.isNullOrEmpty()) {
+            authToken = sessionManager.fetchAuthToken()
         }
 
         return sharedRetrofit?.create(ApiService::class.java) ?: synchronized(this) {
@@ -234,13 +230,28 @@ object RetrofitClient {
 
     fun formatImageUrl(url: Any?): String? {
         if (url == null) return null
-        val path = url.toString()
+        var path = url.toString()
         if (path.isBlank() || path == "null" || path == "string") return null
         if (path.startsWith("http")) return path
         
+        // SMART FIX: If backend returns local disk path like C:\Users\...
+        // Extract only the part after 'wwwroot' or 'Uploads'
+        val uploadsIndex = path.indexOf("Uploads", ignoreCase = true)
+        val wwwrootIndex = path.indexOf("wwwroot", ignoreCase = true)
+        
+        path = when {
+            wwwrootIndex != -1 -> path.substring(wwwrootIndex + "wwwroot".length)
+            uploadsIndex != -1 -> path.substring(uploadsIndex)
+            else -> path
+        }
+        
         // Handling backslashes and ensuring clean path
-        val cleanPath = path.replace("\\", "/").removePrefix("/")
+        val cleanPath = path.replace("\\", "/").trimStart('/')
         val base = BASE_URL.removeSuffix("/")
-        return "$base/$cleanPath"
+        val finalUrl = "$base/$cleanPath"
+        
+        android.util.Log.d("RetrofitClient", "Image URL formatted: Input='$url' -> Output='$finalUrl'")
+        
+        return finalUrl
     }
 }

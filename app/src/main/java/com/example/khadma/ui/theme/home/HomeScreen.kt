@@ -49,22 +49,7 @@ import com.example.khadma.ui.theme.theme.OrangeAccent
 @Composable
 fun HomeScreen(navController: NavController, viewModel: HomeViewModel = hiltViewModel()) {
     val uiState by viewModel.uiState.collectAsState()
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     
-    // سحب التصنيفات بشكل مستقل لو السيرفر بعت بيانات قديمة
-    var independentCategories by remember { mutableStateOf<List<String>>(emptyList()) }
-    
-    LaunchedEffect(Unit) {
-        scope.launch {
-            try {
-                val apiService = RetrofitClient.getClient(context)
-                val response = apiService.getJobs()
-                independentCategories = response.services?.map { it.name } ?: emptyList()
-            } catch (e: Exception) { }
-        }
-    }
-
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         // ... (Background)
         Box(
@@ -96,7 +81,7 @@ fun HomeScreen(navController: NavController, viewModel: HomeViewModel = hiltView
                     CircularProgressIndicator(color = Color.White)
                 }
             } else {
-                HomeContent(navController, uiState.homeData, independentCategories, uiState.isLoading)
+                HomeContent(navController, uiState.homeData, uiState.isLoading)
             }
         }
         BottomNavigationBar(
@@ -124,7 +109,7 @@ fun HomeHeader(navController: NavController, userName: String, userEmail: String
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.chat), // Changed from happy to chat as a generic icon
+                    painter = painterResource(id = R.drawable.pro), // Changed from happy to chat as a generic icon
                     contentDescription = "User profile",
                     modifier = Modifier
                         .size(45.dp)
@@ -134,10 +119,11 @@ fun HomeHeader(navController: NavController, userName: String, userEmail: String
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
-                    Text(text = "Welcome back,", color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp)
-                    Text(text = userName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(text = userName, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
                     if (userEmail.isNotEmpty()) {
-                        Text(text = userEmail, color = Color.White.copy(alpha = 0.7f), fontSize = 10.sp)
+                        Text(text = userEmail, color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+                    } else {
+                        Text(text = "Welcome back!", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
                     }
                 }
             }
@@ -158,17 +144,13 @@ fun HomeHeader(navController: NavController, userName: String, userEmail: String
 fun HomeContent(
     navController: NavController, 
     homeData: HomeResponse?, 
-    extraCategories: List<String> = emptyList(),
     isLoading: Boolean = false
 ) {
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
     val focusManager = LocalFocusManager.current
     
-    // دمج التصنيفات من السيرفر مع التصنيفات المستقلة (لضمان ظهور الإنجليزية)
-    val serverCategories = homeData?.servicesCategories ?: emptyList()
-    val categories = if (serverCategories.any { it.contains("no categories") }) extraCategories else serverCategories
-    
+    val categories = homeData?.servicesCategories ?: emptyList()
     val freelancers = homeData?.topFreelancers ?: emptyList()
     val services = homeData?.featuredServices ?: emptyList()
 
@@ -177,7 +159,7 @@ fun HomeContent(
         (it.jobTitle?.contains(searchQuery, ignoreCase = true) ?: false)
     }
 
-    val filteredServices = services.filter { it.title.contains(searchQuery, ignoreCase = true) }
+    val filteredServices = services.filter { it.title?.contains(searchQuery, ignoreCase = true) == true }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -212,7 +194,7 @@ fun HomeContent(
                     RecentMessagesSection(navController)
                 }
 
-                if (categories.isNotEmpty()) {
+                if (categories.isNotEmpty() && !categories.any { it.contains("no categories", ignoreCase = true) }) {
                     item {
                         SectionHeader(title = "Categories", on_view_all_clicked = { navController.navigate("discover") })
                         Spacer(Modifier.height(8.dp))
@@ -232,11 +214,7 @@ fun HomeContent(
                     item {
                         SectionHeader(title = "Featured Services", on_view_all_clicked = { navController.navigate("discover") })
                         Spacer(Modifier.height(8.dp))
-                        ServiceCard(title = services[0].title, subtitle = services[0].subtitle)
-                    }
-                } else if (!isLoading) {
-                    item {
-                        Text("No featured services available", color = Color.Gray, fontSize = 14.sp)
+                        ServiceCard(title = services[0].title ?: "", subtitle = services[0].subtitle ?: "")
                     }
                 }
 
@@ -251,43 +229,44 @@ fun HomeContent(
                         Spacer(Modifier.height(8.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             filteredServices.forEach { service ->
-                                ServiceCard(title = service.title, subtitle = service.subtitle)
+                                ServiceCard(title = service.title ?: "", subtitle = service.subtitle ?: "")
                             }
                         }
                     }
                 }
             }
 
-            item {
-                SectionHeader(
-                    title = if (searchQuery.isEmpty()) "Top Freelancers" else "Matched Freelancers", 
-                    on_view_all_clicked = { navController.navigate("top_rated_freelancers") }
-                )
-                Spacer(Modifier.height(12.dp))
-                
-                if (filteredFreelancers.isEmpty() && filteredServices.isEmpty() && searchQuery.isNotEmpty()) {
-                    Text("No matches found for \"$searchQuery\"", color = Color.Gray, modifier = Modifier.padding(vertical = 20.dp))
-                } else if (filteredFreelancers.isEmpty() && !isLoading) {
-                    Text("No freelancers found", color = Color.Gray, modifier = Modifier.padding(vertical = 10.dp))
-                } else {
+            if (filteredFreelancers.isNotEmpty()) {
+                item {
+                    SectionHeader(
+                        title = if (searchQuery.isEmpty()) "Top Freelancers" else "Matched Freelancers", 
+                        on_view_all_clicked = { navController.navigate("top_rated_freelancers") }
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         items(filteredFreelancers) { freelancer ->
                             FreelancerCard(
                                 name = freelancer.name, 
                                 category = freelancer.jobTitle ?: "Freelancer", 
                                 imageUrl = freelancer.imageUrl?.toString(),
-                                rating = freelancer.rating,
+                                rating = freelancer.rating ?: 0.0,
                                 onClick = { navController.navigate("profile/${freelancer.id}") },
                                 onMessageClick = {
-                                    if (freelancer.id.isNotEmpty()) {
+                                    if (!freelancer.id.isNullOrEmpty()) {
                                         navController.navigate("message_detail/${freelancer.id}/${freelancer.name}")
                                     } else {
                                         android.widget.Toast.makeText(context, "Invalid Freelancer ID", android.widget.Toast.LENGTH_SHORT).show()
                                     }
-                                }
+                                },
+                                onJoinMeeting = { navController.navigate("consultation") }
                             ) 
                         }
                     }
+                }
+            } else if (searchQuery.isNotEmpty() && filteredServices.isEmpty() && !isLoading) {
+                item {
+                    Text("No matches found for \"$searchQuery\"", color = Color.Gray, modifier = Modifier.padding(vertical = 20.dp))
                 }
             }
             
@@ -347,27 +326,11 @@ fun RecentMessagesSection(navController: NavController) {
         }
     }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
-        SectionHeader(title = "Recent Messages", on_view_all_clicked = { navController.navigate("messages") })
-        Spacer(Modifier.height(12.dp))
-        
-        if (isLoading) {
-            Box(modifier = Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(modifier = Modifier.size(24.dp))
-            }
-        } else if (conversations.isEmpty()) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-            ) {
-                Text(
-                    text = "No recent messages", 
-                    modifier = Modifier.padding(24.dp).align(Alignment.CenterHorizontally),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        } else {
+    if (conversations.isNotEmpty()) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            SectionHeader(title = "Recent Messages", on_view_all_clicked = { navController.navigate("messages") })
+            Spacer(Modifier.height(12.dp))
+
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 conversations.forEach { conversation ->
                     RecentMessageItem(conversation) {
@@ -393,7 +356,7 @@ fun RecentMessageItem(conversation: com.example.khadma.ui.theme.api.Conversation
             verticalAlignment = Alignment.CenterVertically
         ) {
             AsyncImage(
-                model = conversation.userImage ?: R.drawable.chat,
+                model = RetrofitClient.formatImageUrl(conversation.userImage) ?: R.drawable.pro,
                 contentDescription = null,
                 modifier = Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
                 contentScale = ContentScale.Crop
@@ -488,7 +451,7 @@ fun JoinAsFreelancerCard(navController: NavController) {
 
 
 @Composable
-fun FreelancerCard(name: String, category: String, imageUrl: String?, rating: Double, onClick: () -> Unit, onMessageClick: () -> Unit) {
+fun FreelancerCard(name: String, category: String, imageUrl: String?, rating: Double, onClick: () -> Unit, onMessageClick: () -> Unit, onJoinMeeting: () -> Unit = {}) {
     Card(
         modifier = Modifier.width(160.dp).clickable { onClick() },
         shape = RoundedCornerShape(12.dp),
@@ -531,21 +494,37 @@ fun FreelancerCard(name: String, category: String, imageUrl: String?, rating: Do
                     Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFFFD700), modifier = Modifier.size(10.dp))
                 }
                 
-                IconButton(
-                    onClick = onMessageClick,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(8.dp)
-                        .size(36.dp)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.9f), CircleShape)
-                        .border(1.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                Row(
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.Message, 
-                        contentDescription = null, 
-                        tint = MaterialTheme.colorScheme.onPrimary, 
-                        modifier = Modifier.size(18.dp)
-                    )
+                    IconButton(
+                        onClick = onJoinMeeting,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .background(Color(0xFF4CAF50).copy(alpha = 0.9f), CircleShape)
+                    ) {
+                        Icon(
+                            Icons.Default.Videocam, 
+                            contentDescription = "Meeting", 
+                            tint = Color.White, 
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onMessageClick,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.9f), CircleShape)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.Message, 
+                            contentDescription = null, 
+                            tint = MaterialTheme.colorScheme.onPrimary, 
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
             Column(modifier = Modifier.padding(8.dp)) {
@@ -584,7 +563,7 @@ fun BottomNavigationBar(
         val items = listOf(
             BottomNavItem("home", Icons.Filled.Home, Icons.Outlined.Home, "Home"),
             BottomNavItem("discover", Icons.Filled.Search, Icons.Outlined.Search, "Discover"),
-            BottomNavItem("earnings", Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet, "Earnings"),
+            BottomNavItem("wallet", Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet, "Wallet"),
             BottomNavItem("messages", Icons.AutoMirrored.Filled.Message, Icons.AutoMirrored.Outlined.Message, "Messages"),
             BottomNavItem("settings", Icons.Filled.Settings, Icons.Outlined.Settings, "Settings")
         )

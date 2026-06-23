@@ -54,7 +54,7 @@ class ProfileRepository @Inject constructor(
             userId = this.userId,
             fullName = this.fullName,
             jobTitle = this.jobTitle,
-            rating = this.rating,
+            rating = this.rating ?: 0.0,
             bio = this.bio,
             profilePictureUrl = this.profilePictureUrl
         )

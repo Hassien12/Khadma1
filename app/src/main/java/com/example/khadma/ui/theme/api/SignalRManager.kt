@@ -18,7 +18,7 @@ class SignalRManager(context: Context) {
     private var hubConnection: HubConnection? = null
     private val sessionManager = SessionManager(context)
 
-    private val HUB_URL = "https://192.168.1.9:7210/chatHub" // Modified for 192.168.1.9
+    private val HUB_URL = "${RetrofitClient.BASE_URL}chatHub"
     fun connect(onMessageReceived: (ChatMessage) -> Unit) {
         val token = sessionManager.fetchAuthToken() ?: return
 

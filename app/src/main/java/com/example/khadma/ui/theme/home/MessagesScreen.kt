@@ -64,8 +64,28 @@ fun MessagesScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { /* More options */ }) {
+                    var showMenu by remember { mutableStateOf(false) }
+                    IconButton(onClick = { showMenu = true }) {
                         Icon(Icons.Default.MoreVert, contentDescription = "More")
+                    }
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Mark all as read") },
+                            onClick = { 
+                                showMenu = false
+                                Toast.makeText(context, "All messages marked as read", Toast.LENGTH_SHORT).show()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Settings") },
+                            onClick = { 
+                                showMenu = false
+                                navController.navigate("settings")
+                            }
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -76,7 +96,7 @@ fun MessagesScreen(
         },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = { /* New message */ },
+                onClick = { navController.navigate("discover") },
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = Color.White,
                 shape = CircleShape
@@ -88,8 +108,15 @@ fun MessagesScreen(
     ) { paddingValues ->
         var searchQuery by remember { mutableStateOf("") }
 
-        val filteredConversations = uiState.conversations.filter { 
-            it.userName.contains(searchQuery, ignoreCase = true) 
+        val filteredConversations = uiState.conversations.filter { conversation ->
+            val matchesSearch = conversation.userName.contains(searchQuery, ignoreCase = true)
+            val matchesTab = when (selectedTab) {
+                0 -> true // All
+                1 -> conversation.unreadCount > 0 // Unread
+                2 -> false // Archived (not implemented in backend yet)
+                else -> true
+            }
+            matchesSearch && matchesTab
         }
 
         Column(
@@ -203,23 +230,23 @@ fun ConversationListItem(conversation: ConversationItem, navController: NavContr
         modifier = Modifier
             .fillMaxWidth()
             .clickable { 
-                // نمرر الـ conversationId (Int) بدلاً من الـ userId ليتوافق مع قاعدة البيانات
-                navController.navigate("message_detail/${conversation.userId}/${conversation.userName}") 
+                // نستخدم الـ orderId لجلب الرسائل كما هو مطلوب في الـ API الجديد
+                navController.navigate("message_detail/${conversation.orderId}/${conversation.userName}")
             }
             .padding(vertical = 12.dp, horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box {
             AsyncImage(
-                model = conversation.userImage ?: R.drawable.chat,
+                model = RetrofitClient.formatImageUrl(conversation.userImage) ?: R.drawable.pro,
                 contentDescription = conversation.userName,
                 modifier = Modifier
                     .size(56.dp)
                     .clip(CircleShape)
                     .background(Color.LightGray.copy(alpha = 0.3f)),
                 contentScale = ContentScale.Crop,
-                placeholder = painterResource(R.drawable.chat),
-                error = painterResource(R.drawable.chat)
+                placeholder = painterResource(R.drawable.pro),
+                error = painterResource(R.drawable.pro)
             )
             // Online status indicator
             Surface(

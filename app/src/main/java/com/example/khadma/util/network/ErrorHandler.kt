@@ -22,18 +22,34 @@ object ErrorHandler {
                 if (!errorBody.isNullOrBlank()) {
                     try {
                         val jsonObject = JSONObject(errorBody)
+                        
+                        // 1. Try to get a specific message from "errors"
                         if (jsonObject.has("errors")) {
-                            val errors = jsonObject.getJSONObject("errors")
-                            val firstKey = errors.keys().next()
-                            val firstErrorArray = errors.getJSONArray(firstKey)
-                            return firstErrorArray.getString(0)
-                        } else if (jsonObject.has("message")) {
+                            val errors = jsonObject.get("errors")
+                            if (errors is JSONObject) {
+                                // case: {"errors": {"Email": ["Required"]}}
+                                val firstKey = errors.keys().next()
+                                val firstErrorArray = errors.getJSONArray(firstKey)
+                                return firstErrorArray.getString(0)
+                            } else if (errors is org.json.JSONArray && errors.length() > 0) {
+                                // case: {"errors": [{"message": "...", "title": "..."}]}
+                                val firstItem = errors.get(0)
+                                if (firstItem is JSONObject) {
+                                    return firstItem.optString("message", firstItem.optString("title", "An error occurred"))
+                                } else if (firstItem is String) {
+                                    return firstItem
+                                }
+                            }
+                        }
+                        
+                        // 2. Fallback to top-level message or title
+                        if (jsonObject.has("message")) {
                             return jsonObject.getString("message")
                         } else if (jsonObject.has("title")) {
                             return jsonObject.getString("title")
                         }
                     } catch (ex: Exception) {
-                        // Fallback
+                        android.util.Log.e("ErrorHandler", "Error parsing error body", ex)
                     }
                 }
                 when (e.code()) {

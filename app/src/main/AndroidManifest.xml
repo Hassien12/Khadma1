@@ -33,6 +33,7 @@
             </intent-filter>
         </activity>
 
+        <!-- Commented out to prevent crash because google-services plugin is disabled in build.gradle.kts
         <service
             android:name=".service.KhadmaMessagingService"
             android:exported="false">
@@ -40,6 +41,19 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+        -->
+
+        <!-- Disable Facebook Auto-init to prevent crash until App ID is provided -->
+        <provider
+            android:name="com.facebook.internal.FacebookInitProvider"
+            android:authorities="com.example.khadma.FacebookInitProvider"
+            android:exported="false"
+            tools:node="remove" />
+
+        <meta-data
+            android:name="com.facebook.sdk.AutoInitEnabled"
+            android:value="false" />
+
     </application>
 
 </manifest>

@@ -81,8 +81,8 @@ fun SettingsScreen(navController: NavController, darkTheme: Boolean, onToggleDar
                         contentDescription = null,
                         modifier = Modifier.size(60.dp).clip(CircleShape).background(PurplePrimary.copy(alpha = 0.1f)),
                         contentScale = ContentScale.Crop,
-                        error = painterResource(id = R.drawable.happy),
-                        placeholder = painterResource(id = R.drawable.happy)
+                        error = painterResource(id = R.drawable.pro),
+                        placeholder = painterResource(id = R.drawable.pro)
                     )
                     Spacer(modifier = Modifier.width(16.dp))
                     Column(modifier = Modifier.weight(1f)) {

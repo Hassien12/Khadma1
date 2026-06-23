@@ -1,8 +1,11 @@
 package com.example.khadma.ui.theme.home
 
+import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -83,6 +86,40 @@ fun EarningsScreen(navController: NavController) {
                 item {
                     ActivityStatsSection(summary)
                 }
+                item {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Recent Transactions", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = MaterialTheme.colorScheme.onBackground)
+                }
+                
+                val completedCount = summary?.completedJobs ?: 0
+                if (completedCount == 0) {
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
+                        ) {
+                            Box(modifier = Modifier.padding(32.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(Icons.Default.History, null, tint = Color.Gray, modifier = Modifier.size(40.dp))
+                                    Spacer(Modifier.height(8.dp))
+                                    Text("No recent transactions", color = Color.Gray, fontSize = 14.sp)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    items(completedCount) { index ->
+                        TransactionItem(
+                            title = "Project Completion #${1024 + index}",
+                            date = "June ${index + 1}, 2026",
+                            amount = "+$${String.format("%.2f", (summary?.totalEarnings ?: 0.0) / (if(completedCount > 0) completedCount else 1))}",
+                            isCredit = true
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+                item { Spacer(Modifier.height(80.dp)) }
             }
         }
     }
@@ -90,6 +127,7 @@ fun EarningsScreen(navController: NavController) {
 
 @Composable
 fun EarningsOverviewCard(navController: NavController, summary: com.example.khadma.ui.theme.api.ReportSummaryResponse?) {
+    val context = LocalContext.current
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
@@ -100,7 +138,7 @@ fun EarningsOverviewCard(navController: NavController, summary: com.example.khad
     ) {
         Column(modifier = Modifier.padding(24.dp)) {
             Text("Total Earnings", color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
-            Text("$${summary?.totalEarnings ?: "0.00"}", fontSize = 36.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Text("$${summary?.totalEarnings ?: "0.0"}", fontSize = 36.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
             Spacer(modifier = Modifier.height(24.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
@@ -111,7 +149,9 @@ fun EarningsOverviewCard(navController: NavController, summary: com.example.khad
                     }
                 }
                 Button(
-                    onClick = { navController.navigate("payment") },
+                    onClick = { 
+                        navController.navigate("payment?orderId=-1&isJobOrder=false")
+                    },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
@@ -146,6 +186,50 @@ fun StatCard(modifier: Modifier, label: String, value: String, icon: androidx.co
             Spacer(Modifier.height(8.dp))
             Text(value, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurface)
             Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+fun TransactionItem(title: String, date: String, amount: String, isCredit: Boolean) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp).fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier.size(40.dp).background(
+                        if (isCredit) Color(0xFFE8F5E9) else Color(0xFFFFEBEE),
+                        CircleShape
+                    ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        if (isCredit) Icons.Default.Add else Icons.Default.Remove,
+                        null,
+                        tint = if (isCredit) Color(0xFF4CAF50) else Color(0xFFF44336),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(date, fontSize = 11.sp, color = Color.Gray)
+                }
+            }
+            Text(
+                text = amount,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 16.sp,
+                color = if (isCredit) Color(0xFF4CAF50) else Color(0xFFF44336)
+            )
         }
     }
 }

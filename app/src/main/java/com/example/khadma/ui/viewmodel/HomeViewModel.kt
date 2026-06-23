@@ -62,9 +62,10 @@ class HomeViewModel @Inject constructor(
                         isLoading = false
                     )
                 } else {
-                    android.util.Log.e("HomeViewModel", "API Error: ${response.errors?.joinToString()}")
+                    val errorMsg = response.message ?: response.errors?.firstOrNull()?.toString() ?: "Unknown error"
+                    android.util.Log.e("HomeViewModel", "API Error: $errorMsg")
                     _uiState.value = _uiState.value.copy(
-                        error = response.errors?.firstOrNull() ?: "Unknown error",
+                        error = errorMsg,
                         isLoading = false
                     )
                 }

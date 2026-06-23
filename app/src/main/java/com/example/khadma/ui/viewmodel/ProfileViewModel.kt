@@ -33,9 +33,35 @@ class ProfileViewModel @Inject constructor(
 
     fun initProfile(userId: String?) {
         val currentUserId = sessionManager.getUserId() ?: ""
-        targetUserId = if (userId == null || userId == "current_user") currentUserId else userId
-        val isOwner = targetUserId == currentUserId || targetUserId.isEmpty()
-        _uiState.value = _uiState.value.copy(isOwner = isOwner)
+        android.util.Log.d("ProfileViewModel", "initProfile starting: userId=$userId, currentUserId=$currentUserId")
+
+        val resolvedTarget = when {
+            userId == null || userId == "current_user" || userId == "null" || userId.isEmpty() -> currentUserId
+            else -> userId
+        }
+        
+        if (resolvedTarget.isEmpty()) {
+            android.util.Log.e("ProfileViewModel", "Target User ID is empty. Cannot fetch profile.")
+            _uiState.value = _uiState.value.copy(
+                error = "User not logged in or invalid ID. Please log in again.", 
+                isLoading = false,
+                profileData = null
+            )
+            return
+        }
+
+        val isOwner = resolvedTarget == currentUserId
+        
+        // Prevent redundant initialization if target hasn't changed
+        if (targetUserId == resolvedTarget && _uiState.value.profileData != null) {
+            android.util.Log.d("ProfileViewModel", "Profile already loaded for $resolvedTarget, skipping.")
+            return
+        }
+        
+        targetUserId = resolvedTarget
+        android.util.Log.d("ProfileViewModel", "initProfile: targetUserId set to $targetUserId (isOwner=$isOwner)")
+
+        _uiState.value = _uiState.value.copy(isOwner = isOwner, error = null, profileData = null)
         refreshProfile()
     }
 
@@ -49,12 +75,33 @@ class ProfileViewModel @Inject constructor(
                 if (response.isSuccess) {
                     _uiState.value = _uiState.value.copy(profileData = response.data, isLoading = false)
                 } else {
-                    _uiState.value = _uiState.value.copy(error = response.errors?.firstOrNull() ?: "Error", isLoading = false)
+                    val errorMsg = response.message ?: response.errors?.firstOrNull()?.toString() ?: "Error"
+                    if (errorMsg.contains("404") || errorMsg.contains("not found", true)) {
+                        handleProfileNotFound()
+                    } else {
+                        _uiState.value = _uiState.value.copy(error = errorMsg, isLoading = false)
+                    }
                 }
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(error = ErrorHandler.parseError(e), isLoading = false)
+                val errorMsg = ErrorHandler.parseError(e)
+                if (errorMsg.contains("404") || errorMsg.contains("not found", true)) {
+                    handleProfileNotFound()
+                } else {
+                    _uiState.value = _uiState.value.copy(error = errorMsg, isLoading = false)
+                }
             }
         }
+    }
+
+    private fun handleProfileNotFound() {
+        android.util.Log.w("ProfileViewModel", "Profile not found (404) for user $targetUserId. Showing placeholder.")
+        // Instead of showing an error screen, we show a null profileData which triggers the placeholder in UI
+        // This allows the user to click "Edit" and create their profile.
+        _uiState.value = _uiState.value.copy(
+            profileData = null, 
+            isLoading = false, 
+            error = null // Clear error so the UI shows the placeholder instead of error screen
+        )
     }
 
     fun deletePortfolioItem(id: Int) {

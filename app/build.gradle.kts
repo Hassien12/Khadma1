@@ -67,6 +67,10 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.coil.compose)
     
+    // Social Login
+    implementation(libs.google.signin)
+    implementation(libs.facebook.login)
+    
     // Firebase
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)

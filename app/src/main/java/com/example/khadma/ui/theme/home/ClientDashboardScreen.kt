@@ -15,6 +15,7 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -24,7 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
-import com.example.khadma.ui.theme.api.JobItem
+import okhttp3.RequestBody.Companion.toRequestBody
 import com.example.khadma.ui.theme.api.RetrofitClient
 import com.example.khadma.ui.viewmodel.ClientDashboardViewModel
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -39,6 +40,7 @@ fun ClientDashboardScreen(
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
+    val scope = rememberCoroutineScope() // Added scope for test data generation
     
     val myJobs = uiState.myJobs
     val isLoading = uiState.isLoading
@@ -200,9 +202,68 @@ fun ClientDashboardScreen(
                     ) {
                         Text("+ Post New Job", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
+                    
+                    // Added Test Data Button
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = { 
+                            generateTestData(context, scope) {
+                                viewModel.loadMyJobs() // Refresh after generation
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        shape = RoundedCornerShape(24.dp),
+                        border = BorderStroke(1.dp, PurplePrimary)
+                    ) {
+                        Icon(Icons.Default.BugReport, null, tint = PurplePrimary)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Generate Test Data", color = PurplePrimary)
+                    }
+                    
                     Spacer(modifier = Modifier.height(100.dp))
                 }
             }
+        }
+    }
+}
+
+// Function to generate test data directly in the database
+fun generateTestData(context: android.content.Context, scope: kotlinx.coroutines.CoroutineScope, onComplete: () -> Unit) {
+    scope.launch {
+        val sessionManager = com.example.khadma.ui.theme.api.SessionManager(context)
+        val userId = sessionManager.getUserId() ?: ""
+        val apiService = RetrofitClient.getClient(context)
+
+        try {
+            Toast.makeText(context, "Generating data...", Toast.LENGTH_SHORT).show()
+            
+            fun createPart(value: Any): okhttp3.RequestBody {
+                return value.toString().toRequestBody(okhttp3.MultipartBody.FORM)
+            }
+
+            for (i in 1..3) {
+                apiService.createJob(
+                    userId = createPart(userId),
+                    title = createPart("Test Project #$i"),
+                    categoryName = createPart("Mobile Development"),
+                    description = createPart("This is a sample project description for testing purposes. Project number $i."),
+                    skills = listOf("Kotlin", "Android", "Compose").map {
+                        okhttp3.MultipartBody.Part.createFormData("Skills", it)
+                    },
+                    budgetMin = createPart(50.0 * i),
+                    budgetMax = createPart(150.0 * i),
+                    timeCommitment = createPart(1),
+                    experienceLevel = createPart(1),
+                    media = null,
+                    deadline = createPart("2026-12-01T00:00:00")
+                )
+            }
+            
+            Toast.makeText(context, "3 Test Jobs Created Successfully!", Toast.LENGTH_LONG).show()
+            onComplete()
+        } catch (e: Exception) {
+            android.util.Log.e("TestData", "Failed to generate", e)
+            Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 }
